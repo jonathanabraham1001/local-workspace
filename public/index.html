@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Local Workspace</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none"><path d="M3.5 5.5 9.5 12l-6 6.5M12 18.5h8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>Local Workspace</strong><span class="version">v3</span></div>
+    <div class="model"><span class="status-dot" id="status-dot"></span><span id="model-status">Checking local model</span><span class="model-divider"></span><label class="sr-only" for="model-select">Local model</label><select id="model-select" aria-label="Local model"><option value="qwen3:8b">qwen3:8b</option></select><span class="token-badge" id="token-summary" title="Actual tokens reported by the selected inference engine">Tokens —</span></div>
+  </header>
+  <main class="workspace">
+    <aside class="sidebar" aria-label="Projects and saved chats">
+      <div class="sidebar-head"><span class="eyebrow">WORKSPACE</span><button class="icon-button" id="new-project" title="Create local project" aria-label="Create local project">＋</button></div>
+      <button id="general-chat" class="general-chat"><span>◉</span> General chat</button><button id="open-repo" class="open-repository"><span>▱</span> Open Repository</button><div id="projects" class="project-list"></div>
+      <div class="side-divider"></div>
+      <div class="sidebar-head chat-heading"><span class="eyebrow">SAVED CHATS</span><button class="icon-button" id="new-chat" title="New chat" aria-label="New chat">＋</button></div>
+      <div id="chats" class="chat-list"></div>
+      <div class="sidebar-footer"><span class="lock-icon">▣</span><div><strong>Local only</strong><small>Files and history on this PC</small></div></div>
+    </aside>
+    <section class="conversation" aria-label="OpenCode conversation">
+      <div class="conversation-head">
+        <div class="conversation-title"><span class="agent-icon" aria-hidden="true">✳</span><div><h1 id="chat-title">New chat</h1><div id="project-name" class="subtle">Select a project</div></div></div>
+        <button class="agent-pill" id="edit-source">Edit code</button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Conversation views">
+        <button class="tab active" data-tab="conversation" role="tab" aria-selected="true">Conversation</button>
+        <button class="tab" data-tab="changes" role="tab" aria-selected="false">Changes <span id="change-count" class="count">0</span></button>
+        <button class="tab" data-tab="tests" role="tab" aria-selected="false">Tests <span id="test-indicator" class="test-indicator"></span></button><button class="tab" data-tab="tools" role="tab" aria-selected="false">Tools <span id="tool-indicator" class="test-indicator"></span></button>
+      </div>
+      <div id="content" class="content" tabindex="0" aria-live="polite"></div>
+      <div class="composer-wrap">
+        <form id="composer">
+          <label for="prompt" class="sr-only">Message OpenCode</label>
+          <div id="pending-attachments" class="pending-attachments"></div><input id="attachment-input" type="file" multiple accept=".txt,.md,.csv,.json,.xml,.html,.css,.js,.ts,.py,.pdf,.docx,.rs,.go,.java,.cs,.yml,.yaml,.toml,.sql,.ps1" hidden><textarea id="prompt" placeholder="Ask OpenCode to change this project…" rows="3" maxlength="6000"></textarea>
+          <div class="composer-bottom"><button type="button" id="attach-file" class="attach-button" title="Attach local files or documents" aria-label="Attach local files">＋ Attach</button><span class="composer-context"><span class="status-dot"></span><span>Local</span></span><label class="sr-only" for="run-mode">Tool mode</label><select id="run-mode" aria-label="Tool mode"><option value="code">Code</option><option value="chat">Chat</option><option value="browser">Browser MCP</option><option value="desktop">Desktop</option></select><span id="composer-status" class="subtle"></span><button type="button" id="stop" class="result-chip fail" hidden>Stop</button><button type="submit" id="send" class="send-button" aria-label="Send message">Send <span>↵</span></button></div>
+        </form>
+        <p class="composer-note">Project changes and tests run locally. Accounts, secrets and deployments require approval.</p>
+      </div>
+    </section>
+    <section class="preview" aria-label="Live website preview">
+      <div class="preview-head"><div class="preview-title"><span class="preview-icon" aria-hidden="true">▱</span><strong>Live preview</strong><span id="preview-status" class="preview-status">Ready</span></div><button class="icon-button refresh-button" id="refresh" title="Refresh preview" aria-label="Refresh preview">↻</button></div>
+      <div class="browser-bar"><span class="browser-dot"></span><span class="browser-dot"></span><span class="browser-dot"></span><div class="address"><span>⊙</span><span id="preview-address">Local project</span></div></div>
+      <div class="preview-frame-wrap"><iframe id="preview-frame" title="Isolated local project preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><div id="no-preview" class="no-preview" hidden>Select a project to preview.</div><div id="context-panel" class="context-panel" hidden></div></div>
+      <div class="preview-footer"><span><span class="status-dot"></span> Local server</span><span>Isolated preview</span></div>
+    </section>
+  </main>
+  <dialog id="project-dialog">
+    <form id="project-form" method="dialog"><div class="dialog-head"><h2>Create a local project</h2><button class="icon-button" value="cancel" aria-label="Close">×</button></div><p>Start with a separate web project in this workspace.</p><label for="project-input">Project name</label><input id="project-input" required maxlength="48" placeholder="My local project"><div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button value="create" class="primary">Create project</button></div></form>
+  </dialog>
+  <dialog id="repo-dialog">
+    <form id="repo-form" method="dialog">
+      <div class="dialog-head"><h2>Open an existing repository</h2><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
+      <p>Register a local Git folder in the workspace. Choose the files this assistant may edit and the optional Node.js test.</p>
+      <label for="repo-path">Repository root</label><input id="repo-path" required placeholder="C:\Projects\my-repo">
+      <label for="repo-editable">Editable or new files (comma-separated)</label><input id="repo-editable" placeholder="index.html, src/new-file.js"><label for="repo-read-only">Additional read-only files (optional)</label><input id="repo-read-only" placeholder="README.md, src/settings.js">
+      <label for="repo-test-type">Approved test runner</label><select id="repo-test-type" class="tool-select"><option value="node">Node test file (optional)</option><option value="npm">npm test</option></select><label for="repo-test">Node.js test file (if selected)</label><input id="repo-test" placeholder="page.test.cjs">
+      <label for="repo-preview">Static preview entry (optional)</label><input id="repo-preview" value="index.html"><label for="repo-preview-url">Running local dev-server URL (optional)</label><input id="repo-preview-url" placeholder="http://127.0.0.1:3000/">
+      <label class="check-label"><input type="checkbox" id="repo-approved" required> I approve opening this folder and the listed edit/test scope.</label>
+      <p id="repo-error" class="error" hidden></p>
+      <div class="dialog-actions"><button type="button" id="repo-cancel" class="secondary">Cancel</button><button value="open" class="primary">Open Repository</button></div>
+    </form>
+  </dialog>
+  <dialog id="editor"><form id="edit-form"><h2>Source editor</h2><select id="source-file" class="tool-select"></select><textarea id="source-text" spellcheck="false" aria-label="Source code"></textarea><p id="edit-status"></p><div class="dialog-actions"><button type="button" id="close-editor" class="secondary">Close</button><button class="primary">Save file</button></div></form></dialog>
+  <script src="/app.js"></script>
+</body>
+</html>
+
+
+
+
+

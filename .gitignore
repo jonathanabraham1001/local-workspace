@@ -1,0 +1,7 @@
+state/
+projects/
+node_modules/
+.env*
+*.log
+.playwright-mcp/
+__pycache__/
