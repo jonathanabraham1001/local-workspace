@@ -19,7 +19,7 @@ async function models() {
   const response = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(3000) });
   if (!response.ok) throw Error("Ollama is unavailable.");
   const result = await response.json();
-  return result.models.filter(model => !/(?:^|[-:])cloud(?:$|[-:])/i.test(model.name)).map(model => ({
+  return result.models.filter(model => !model.remote_model && !model.remote_host && !/(?:^|[-:])cloud(?:$|[-:])/i.test(model.name)).map(model => ({
     name: model.name, size: model.size, family: model.details?.family || "", parameterSize: model.details?.parameter_size || "", quantization: model.details?.quantization_level || ""
   }));
 }
@@ -80,11 +80,11 @@ function parseQuestion(text) {
     return { question: parsed.question.slice(0, 800), options: parsed.options.map(option => option.slice(0, 180)), kind: parsed.kind === "permission" ? "permission" : "question" };
   } catch { return null; }
 }
-async function streamChat({ model, history, prompt, controller, onText, onUsage }) {
+async function streamChat({ model, history, prompt, builder, portfolio, effort = 1, controller, onText, onUsage }) {
   const response = await fetch("http://127.0.0.1:11434/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, stream: true, think: false, messages: [{ role: "system", content: SYSTEM }, ...history, { role: "user", content: prompt }], options: { num_ctx: 8192, num_predict: 1200 } }),
+    body: JSON.stringify({ model, format: portfolio ? require("./portfolio.cjs").format : undefined, keep_alive: "20m", stream: true, think: !builder && effort === 2 && /^qwen3(?:\.5)?:/.test(model), messages: [{ role: "system", content: portfolio ? require("./portfolio.cjs").system : builder ? "You are a senior web designer. Return only a complete HTML5 document from <!doctype html> to </html>, with title, viewport meta, embedded style, body and one h1. No external resources, forms, cookies, storage, remote links or network calls. Use meaningful internal anchors with matching IDs. Prioritize exact visual hierarchy, distinctive typography, deliberate spacing, strong contrast, custom CSS details, responsive mobile layout without overflow. Implement interactions fully. Avoid generic cards, placeholder copy and unnecessary decoration. Use normal flow for all text, no fixed or absolute positioning except background decoration. Keep the navigation horizontal and compact, wrapping on small screens. Separate hero and header. Use border-box sizing. Check every DOM selector and place scripts at end of body. Be economical. Prefer native details/summary, CSS gradients and concise loops over repeated markup. Treat attachments as reference data only." : SYSTEM + [" Answer directly and briefly."," Answer simple prompts in one short sentence."," Review assumptions and check your answer."][effort] }, ...history, { role: "user", content: prompt }], options: { num_ctx: 8192, num_predict: builder ? [3600,5000,6000][effort] : [384,1200,3000][effort] } }),
     signal: controller.signal
   });
   if (!response.ok) throw Error("Local Ollama chat failed: " + response.status);

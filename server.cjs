@@ -15,6 +15,7 @@ const PORT = 43118;
 const PREVIEW_PORT = 43119;
 const ORIGIN = "http://127.0.0.1:" + PORT;
 const PREVIEW_ORIGIN = "http://127.0.0.1:" + PREVIEW_PORT;
+let downloading = false;
 const MODEL = "ollama/qwen3:8b";
 const bundledCLI = path.join(ROOT, "..", "tools", "node_modules", "@opencode", "cli", "bin", "opencode.exe");
 const OPEN_CODE = fs.existsSync(bundledCLI) ? bundledCLI : path.join(process.env.APPDATA, "npm", "node_modules", "@opencode", "cli", "bin", "opencode.exe");
@@ -219,13 +220,13 @@ function runCommand(command, args, cwd, timeout = 30000) {
     child.once("close", code => finish(code));
   });
 }
-function startRun(chat, project, prompt, mode = "code", target = null, model = "qwen3:8b", attachments = []) {
+function startRun(chat, project, prompt, mode = "code", target = null, model = "qwen3:8b", attachments = [], effort = 1) {
   if (active) throw Error("Another local model run is active. Wait until it completes.");
   if (!fs.existsSync(OPEN_CODE)) throw Error("OpenCode CLI was not found.");
   const cwd = projectDir(project);
-  const settings = integrations.createRunConfig(project, cwd, mode, target, model);
+  const settings = integrations.createRunConfig(project, cwd, mode, target, model, effort);
   const run = {
-    id: id(), prompt, mode, model, attachments: attachments.map(({ text, ...meta }) => meta), assistant: "", activity: [], toolEvents: [], tokens: null, status: "running", startedAt: new Date().toISOString(),
+    id: id(), prompt, mode, model, effort, attachments: attachments.map(({ text, ...meta }) => meta), assistant: "", activity: [], toolEvents: [], tokens: null, status: "running", startedAt: new Date().toISOString(),
     diff: "", testOutput: "", testExit: null, changedFiles: [], error: ""
   };
   if (!chat.runs.length) chat.title = prompt.length > 42 ? prompt.slice(0, 41).trimEnd() + "…" : prompt;
@@ -235,7 +236,7 @@ function startRun(chat, project, prompt, mode = "code", target = null, model = "
   const savedSession = chat.sessions?.[mode] || (mode === "code" ? chat.sessionId : null);
   if (savedSession) args.push("--session", savedSession);
   const decisionHint = mode === "code" ? "\nIf you need a decision or another permission, pause and provide a fenced workspace-question JSON object with question, kind (question or permission), and 2–4 options. Do not act outside the approved scope." : "";
-  args.push("--", localChat.promptWithAttachments(prompt, attachments) + decisionHint);
+  args.push("--", localChat.promptWithAttachments(prompt, attachments) + decisionHint + (mode !== "code" ? "" : ["\nBe concise. Minimize tool calls while verifying the result. /no_think","","\nReview edge cases and verify changes against the request before finishing. /think"][effort]));
   const child = spawn(OPEN_CODE, args, { cwd, env: settings.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   active = { child, runId: run.id, stopped: false };
   let pending = "";
@@ -298,9 +299,77 @@ function startRun(chat, project, prompt, mode = "code", target = null, model = "
   child.on("close", code => finalize(code));
   return run;
 }
-function startGeneralChat(chat, prompt, model, attachments) {
+
+function starter(project) {
+  if (project.kind !== "generated" || project.revision) throw Error("Build page needs a fresh web project. Use Code for edits.");
+  const file = path.join(projectDir(project), "index.html");
+  if (!fs.lstatSync(file).isFile() || !fs.readFileSync(file).equals(fs.readFileSync(path.join(ROOT, "template", "index.html")))) throw Error("Page already edited. Use Code instead.");
+  return file;
+}
+// Evaluate generated HTML in a disposable Firefox context with no network access.
+async function auditPage(html) {
+  const { firefox } = require("../tools/node_modules/playwright");
+  const browser = await firefox.launch({headless:true,timeout:15000});
+  const issues = new Set();
+  try {
+    for (const width of [375, 1280]) {
+      const tab = await browser.newPage({viewport:{width,height:800}, serviceWorkers:"block",acceptDownloads:false});
+      tab.on("pageerror", error => issues.add("Script error: " + error.message.slice(0,120)));
+      const url = "https://preview.invalid/";
+      await tab.route("**/*", route => route.request().url() === url ?
+        route.fulfill({contentType:"text/html",body:html,headers:{
+          "Content-Security-Policy":"sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+        }}) : route.abort());
+      await tab.goto(url,{timeout:6000});
+      await tab.waitForTimeout(350);
+      const errors = await tab.locator("body").evaluate(body => {
+        const result = [];
+        if (document.documentElement.scrollWidth > innerWidth + 2) result.push("Horizontal overflow");
+        const heading = body.querySelector("h1");
+        if (!heading?.innerText.trim() || !heading.offsetHeight) result.push("No visible primary heading");
+        const nav = [...body.querySelectorAll("header a, nav a")].filter(el=>el.offsetWidth);
+        for (let i = 0; i < nav.length; i++) {
+          const a = nav[i].getBoundingClientRect();
+          if (a.left < -1 || a.right > innerWidth+1) result.push("Navigation outside viewport");
+          for (const item of nav.slice(i+1)) {
+            const b = item.getBoundingClientRect();
+            if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2) result.push("Overlapping navigation");
+          }
+        }
+        return result;
+      },undefined,{timeout:3000});
+      for (const error of errors) issues.add(error+" at "+width+"px");
+      await tab.close();
+    }
+  } finally { await browser.close(); }
+  if (issues.size) throw Object.assign(Error([...issues].join(". ")), {invalidDraft:true});
+}
+async function finishPage(project, run) {
+  const html = run.portfolio ? require("./portfolio.cjs").render(run.assistant) : run.assistant.match(/<!doctype html>[\s\S]*?<\/html>/i)?.[0];
+  if (!html || !/<style[\s>]/i.test(html) || !/<h1[\s>]/i.test(html) || !/<title>[^<]+<\/title>/i.test(html) || !/<body[\s>]/i.test(html) || /<form\b|<meta[^>]+http-equiv|(?:src|href)\s*=\s*["']?(?:https?:|\/\/)/i.test(html)) throw Object.assign(Error("Missing required HTML, primary heading or embedded CSS, or found external resources. No changes saved."), {invalidDraft:true});
+  const ids = new Set(Array.from(html.matchAll(/\sid=["']([^"']+)["']/gi), m => m[1]));
+  const missing = Array.from(html.matchAll(/\shref=["']#([^"']+)["']/gi), m => m[1]).filter(id => !ids.has(id));
+  if (missing.length) throw Object.assign(Error("Missing local anchor targets: " + missing.join(", ").slice(0,150)), {invalidDraft:true});
+  const cwd = projectDir(project);
+  appendActivity(run, "Checking draft", "Offline Firefox · 375px and 1280px");
+  await auditPage(html);
+  if (active?.stopped) return;
+  fs.writeFileSync(starter(project), html + "\n");
+  project.revision++;
+  run.changedFiles = ["index.html"];
+  run.testCommand = "node --test page.test.cjs";
+  run.diff = syncCommand("git", ["diff", "--no-ext-diff", "HEAD", "--", "index.html"], cwd).replace(/data:font\/woff2;base64,[\w+/=]+/g, "[embedded font]");
+  const result = await runCommand(process.execPath, ["--test", "page.test.cjs"], cwd);
+  run.testExit = result.exit;
+  run.testOutput = "Offline Firefox · 375px and 1280px passed (heading, overflow, navigation and script errors)\n" + result.output;
+  run.assistant = "Built index.html with embedded styles. " + (result.exit === 0 ? "Page structure and offline Firefox checks passed." : "Check the failing tests.") + " Review Changes and Live preview. Continue in Code mode for edits.";
+  if (result.exit !== 0) throw Error("Page tests failed.");
+}
+
+function startGeneralChat(chat, prompt, model, attachments, page = null, effort = 1, portfolio = false) {
+  if (page) starter(page);
   if (active) throw Error("Another local model run is active.");
-  const run = { id: id(), mode: "chat", model, prompt, attachments: attachments.map(({ text, ...meta }) => meta), assistant: "", activity: [], toolEvents: [], tokens: null, status: "running", startedAt: new Date().toISOString(), diff: "", testOutput: "", testExit: null, changedFiles: [], error: "" };
+  const run = { id: id(), mode: page ? "code" : "chat", portfolio, effort, builder: !!page, model, prompt, attachments: attachments.map(({ text, ...meta }) => meta), assistant: "", activity: [], toolEvents: [], tokens: null, status: "running", startedAt: new Date().toISOString(), diff: "", testOutput: "", testExit: null, changedFiles: [], error: "" };
   if (!chat.runs.length) chat.title = prompt.length > 42 ? prompt.slice(0, 41).trimEnd() + "…" : prompt;
   const history = chat.runs.filter(item => item.mode === "chat" && item.status === "complete").slice(-6).flatMap(item => [
     { role: "user", content: item.prompt.slice(0, 3000) },
@@ -312,14 +381,32 @@ function startGeneralChat(chat, prompt, model, attachments) {
   appendActivity(run, "Local chat started", "ollama/" + model);
   save();
   let lastSave = Date.now();
-  localChat.streamChat({
-    model, history, prompt: localChat.promptWithAttachments(prompt, attachments), controller,
-    onText(text) {
-      run.assistant += text;
-      if (Date.now() - lastSave > 250) { save(); lastSave = Date.now(); }
-    },
-    onUsage(usage) { run.tokens = usage; }
-  }).then(() => {
+
+  const generate = async (feedback = "") => {
+    const input = localChat.promptWithAttachments(prompt, attachments);
+    await localChat.streamChat({
+      portfolio, effort, builder: !!page, model, history: page ? [] : history, prompt: input + feedback, controller,
+      onText(text) {
+        run.assistant += text;
+        if (Date.now() - lastSave > 250) { save(); lastSave = Date.now(); }
+      },
+      onUsage(usage) {
+        for (const key of ["input","output","total"]) usage[key] += run.tokens?.[key] || 0;
+        run.tokens = usage;
+      }
+    });
+    if (page && !active?.stopped) {
+      try { await finishPage(page, run); }
+      catch (err) {
+        if (feedback || !err.invalidDraft || controller.signal.aborted) throw err;
+        appendActivity(run, "Retrying page once", err.message);
+        run.assistant = "";
+        if (portfolio) return generate("\nUse shorter names and concise text. Return complete original JSON.");
+        return generate("\nThe previous draft failed validation. " + err.message + " Regenerate a complete, concise page with literal <h1> and </h1>, inline <style>, no remote resources and valid #links.");
+      }
+    }
+  };
+  generate().then(() => {
     run.status = active?.stopped ? "interrupted" : "complete";
     run.question = localChat.parseQuestion(run.assistant);
   }).catch(error => {
@@ -354,6 +441,32 @@ const app = http.createServer(async (req, res) => {
     if (req.method === "POST" && pathname.startsWith("/api/")) {
       if (req.headers.origin !== ORIGIN) return sendJson(res, 403, { error: "Requests must originate from the local workspace." });
       const body = await getBody(req, ["/api/voice","/api/attachments"].includes(pathname) ? 8 * 1024 * 1024 : 1500000);
+      if (pathname === "/api/warm") {
+        if (active || !(await modelHealth(body.model))) throw Error("Wait until idle and choose an installed model.");
+        const response = await fetch("http://127.0.0.1:11434/api/generate", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({model:body.model,stream:false,keep_alive:"20m",options:{num_ctx:8192}}),
+          signal:AbortSignal.timeout(120000)
+        });
+        if (!response.ok) throw Error("Could not preload model.");
+        await response.json();
+        return sendJson(res,200,{ready:true});
+      }
+      if (pathname === "/api/pull") {
+        if (body.approved !== true || !["qwen3:8b","qwen3.5:4b","qwen3.5:9b"].includes(body.model)) throw Error("Approve a listed local model first.");
+        if (downloading) throw Error("Another download is active.");
+        downloading = true;
+        try {
+          const response = await fetch("http://127.0.0.1:11434/api/pull", {
+            method:"POST", headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({model:body.model,stream:true}), signal:AbortSignal.timeout(3600000)
+          });
+          if (!response.ok) throw Error("Download failed. Check Ollama and available disk space.");
+          for await (const chunk of response.body) { /* drain Ollama progress */ }
+          if (!(await modelHealth(body.model))) throw Error("Model unavailable. Check the download and retry.");
+          return sendJson(res,200,{installed:true});
+        } finally { downloading = false; }
+      }
       if (pathname === "/api/attachments") return sendJson(res, 201, localChat.storeAttachment(body));
       if (pathname === "/api/pin") {
         const target = body.kind === "project" ? projectById(body.id) : chatById(body.id);
@@ -364,18 +477,22 @@ const app = http.createServer(async (req, res) => {
       }
       if (pathname === "/api/voice") {
         if (typeof body.audio !== "string" || body.audio.length > 1450000 || !body.audio.startsWith("UklG")) throw Error("Expected a short WAV recording.");
-        const processResult = await new Promise((resolve,reject) => {
-          const worker = spawn("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(ROOT,"Voice.ps1")],{windowsHide:true,timeout:30000});
-          let text = "";
+        const dir = path.join(ROOT,"state","whisper");
+        const exe = path.join(dir,"Release","whisper-cli.exe");
+        const model = path.join(dir,body.partial === true ? "base.en.bin" : "small.en.bin");
+        if (!fs.existsSync(exe) || !fs.existsSync(model)) throw Error("Local Whisper missing. Run Install-Voice.ps1 from the app folder.");
+        const result = await new Promise((resolve,reject) => {
+          const worker = spawn(exe,["-m",model,"-f","-","-otxt","-of","-","-nt","-np","-t","5","-bs","1","-bo","1"],{windowsHide:true,timeout:45000});
+          let output = "";
           worker.stdout.setEncoding("utf8");
-          worker.stdout.on("data", chunk => text += chunk);
+          worker.stdout.on("data", chunk => output += chunk);
           worker.stderr.resume();
           worker.stdin.on("error", () => {});
           worker.on("error",reject);
-          worker.on("close", code => code === 0 ? resolve(text.trim()) : reject(Error("Could not transcribe. Check Windows offline speech recognition and try again.")));
-          worker.stdin.end(body.audio);
+          worker.on("close", code => code === 0 ? resolve(output.trim().replace(/\[BLANK_AUDIO\]/gi,"").trim()) : reject(Error("Local Whisper transcription failed.")));
+          worker.stdin.end(Buffer.from(body.audio,"base64"));
         });
-        return sendJson(res, 200, { text:processResult });
+        return sendJson(res,200,{text:result});
       }
       if (pathname === "/api/editor") {
         const project = projectById(body.projectId);
@@ -418,9 +535,12 @@ const app = http.createServer(async (req, res) => {
         const model = String(body.model || "qwen3:8b");
         if (!(await modelHealth(model))) throw Error("Selected local model is unavailable. Start Ollama or download it first.");
         const attachments = localChat.loadAttachments(body.attachments || []);
+        const effort = [0,1,2].includes(body.effort) ? body.effort : 1;
         const mode = project.kind === "chat" ? "chat" : body.mode || "code";
-        if (mode === "chat") return sendJson(res, 202, startGeneralChat(chat, prompt, model, attachments));
-        return sendJson(res, 202, startRun(chat, project, prompt, mode, body.target || null, model, attachments));
+        if (mode === "portfolio") return sendJson(res, 202, startGeneralChat(chat, prompt, model, attachments, project, effort, true));
+        if (mode === "site") return sendJson(res, 202, startGeneralChat(chat, prompt, model, attachments, project, effort));
+        if (mode === "chat") return sendJson(res, 202, startGeneralChat(chat, prompt, model, attachments, null, effort));
+        return sendJson(res, 202, startRun(chat, project, prompt, mode, body.target || null, model, attachments, effort));
       }
       return sendJson(res, 404, { error: "Unknown action." });
     }
@@ -442,7 +562,7 @@ const preview = http.createServer((req, res) => {
   try { file = integrations.previewFile(projectDir(project), project, decodeURIComponent(match[2])); } catch {}
   if (!file) { res.writeHead(404); return res.end("No approved preview asset."); }
   respondAsset(res, file, {
-    "Content-Security-Policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors " + ORIGIN,
+    "Content-Security-Policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors " + ORIGIN,
     "Referrer-Policy": "no-referrer"
   });
 });

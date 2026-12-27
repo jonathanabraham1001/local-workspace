@@ -110,14 +110,14 @@ function testCommand(project) {
   if (!file) return null;
   return { command: process.execPath, args: ["--test", file], label: "node --test " + file };
 }
-function createRunConfig(project, root, mode, target, model = "qwen3:8b") {
+function createRunConfig(project, root, mode, target, model = "qwen3:8b", effort = 1) {
   const policies = [...BASE_POLICIES];
   const permissions = [{ action: "*", resource: "*", effect: "deny" }];
   let cleanup = () => {};
   let redact = value => value;
   const config = {
     model: "ollama/" + model,
-    providers: { ollama: { settings: { baseURL: "http://127.0.0.1:11434/v1" }, models: { [model]: { limit: { context: 8192, output: 2048 } } } } },
+    providers: { ollama: { settings: { baseURL: "http://127.0.0.1:11434/v1" }, models: { [model]: { limit: { context: 8192, output: [1280,2048,3584][effort] } } } } },
     policies, permissions
   };
   const env = { ...process.env, OPENCODE_CONFIG_PROJECT_DISABLE: "true", OPENCODE_DISABLE_PROJECT_CONFIG: "true", OPENCODE_CONFIG_DIR: path.join(ROOT, "state", "opencode-config") };

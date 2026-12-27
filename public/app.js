@@ -45,6 +45,7 @@ async function request(url, body) {
   return result;
 }
 function select(projectId, chatId) {
+  recording?.finish(true);
   selectedProject = projectId;
   selectedChat = chatId || null;
   selectedMode = "code";
@@ -75,7 +76,15 @@ function renderSidebar() {
   $("share-chat").disabled = !chat()?.runs.length;
   $("profile-btn").textContent = (localStorage.getItem("ally-name") || "Profile") + " · Usage";
   $("projects").innerHTML = data.projects.filter(item => item.kind !== "chat").sort(pinsFirst).map(item => '<button class="project-row ' + (item.id === selectedProject ? "selected" : "") + '" data-project="' + html(item.id) + '" aria-pressed="' + (item.id === selectedProject) + '"><span class="project-mark">{ }</span><span class="row-text"><span class="row-name">' + (item.pinned ? "★ " : "") + html(item.name) + '</span><span class="row-meta">' + (item.kind === "repository" ? "Existing local Git repo" : "Local web project") + '</span></span></button>').join("");
-  const chats = data.chats.filter(item => item.projectId === selectedProject).sort(pinsFirst);
+  const query = $("search").value.trim().toLowerCase();
+  const chats = data.chats.filter(item => query ? item.title.toLowerCase().includes(query) : item.projectId === selectedProject)
+    .sort((a,b) => pinsFirst(a,b) || Date.parse(b.runs.at(-1)?.startedAt || b.createdAt) - Date.parse(a.runs.at(-1)?.startedAt || a.createdAt));
+  if (sourceProject && sourceProject !== selectedProject) {
+    showFiles(false);
+    $("editor").append($("edit-form"));
+    $("choose").hidden = false;
+    sourceProject = null;
+  }
   $("chats").innerHTML = chats.map(item => '<button class="chat-row ' + (item.id === selectedChat ? "selected" : "") + '" data-chat="' + html(item.id) + '" aria-pressed="' + (item.id === selectedChat) + '"><span class="chat-icon">▱</span><span class="row-text"><span class="row-name">' + (item.pinned ? "★ " : "") + html(item.title) + '</span><span class="row-meta">' + timeLabel(item.createdAt) + ' · ' + item.runs.length + ' ' + (item.runs.length === 1 ? "turn" : "turns") + '</span></span></button>').join("");
   $("new-chat").disabled = !selectedProject;
   $("general-chat").classList.toggle("selected", generalChat());
@@ -115,11 +124,11 @@ function conversationView(current) {
   if (generalChat() && !current?.runs.length) return '<div class="empty-state"><span class="agent-icon">✳</span><h2>What’s on your mind?</h2><p>Talk directly to your local model, work through ideas, or attach a document to discuss.</p></div>';
   if (!current?.runs.length) return '<div class="empty-state"><span class="agent-icon">✳</span><h2>What should we build?</h2><p>Ask OpenCode to update the page, inspect its code or run the local tests.</p><button class="starter" id="use-demo-prompt"><span class="starter-icon">⌘</span><span><strong>Try a page update</strong><small>Change the headline, button and accent, then run the tests.</small></span><span class="starter-arrow">↗</span></button></div>';
   return current.runs.map(run => {
-    const assistant = run.assistant ? '<div class="assistant-text">' + messageHTML(run.question ? run.assistant.replace(/\x60{3}(?:workspace-question|json)[\s\S]*?\x60{3}/gi, "") : run.assistant) + '</div>' :
+    const assistant = run.builder && run.status === "running" ? '<p class="assistant-text">Writing index.html · ' + run.assistant.length.toLocaleString() + ' characters…</p>' : run.assistant ? '<div class="assistant-text">' + messageHTML(run.question ? run.assistant.replace(/\x60{3}(?:workspace-question|json)[\s\S]*?\x60{3}/gi, "") : run.assistant) + '</div>' :
       run.status === "running" ? '<p class="assistant-text subtle">Working through the request…</p>' : '<p class="assistant-text">The local run has ended. See agent activity below.</p>';
     return '<article class="turn"><div class="user-message">' + html(run.prompt) + attachmentView(run) +
       '</div><div class="assistant-message"><span class="avatar" aria-hidden="true">✳</span><div class="assistant-body"><div class="assistant-head">' +
-      (run.mode === "chat" ? "Local assistant" : "OpenCode") + ' <span class="subtle">' + html(run.model || "qwen3:8b") + '</span></div>' +
+      (run.mode === "chat" ? "Local assistant" : run.portfolio ? "Portfolio studio" : run.builder ? "Page builder" : "OpenCode") + ' <span class="subtle">' + html(run.model || "qwen3:8b") + (run.effort != null ? " · " + ["Light","Balanced","Deep"][run.effort] : "") + '</span></div>' +
       activityView(run) + (run.error ? '<p class="assistant-text error">' + html(run.error) + '</p>' : "") +
       assistant + questionView(run) + tokenView(run) + resultView(run) + '</div></div></article>';
   }).join("");
@@ -227,12 +236,16 @@ function render() {
     renderPreview();
   }
   const running = Boolean(data.activeRun);
+  $("run-mode").querySelector("[value=site]").hidden = currentProject?.kind !== "generated" || !!currentProject.revision;
+  $("run-mode").querySelector("[value=portfolio]").hidden = currentProject?.kind !== "generated" || !!currentProject.revision;
+  if (["site","portfolio"].includes(selectedMode) && currentProject?.revision) selectedMode = "code";
   $("run-mode").value = selectedMode;
   $("run-mode").disabled = running || generalChat();
+  $("effort").disabled = running;
   $("model-select").disabled = running;
   $("attach-file").disabled = running || busy;
   $("token-summary").textContent = run?.tokens ? run.tokens.total.toLocaleString() + " tokens" : "Tokens —";
-  $("send").disabled = busy || running || !health || !current || !$("prompt").value.trim();
+  $("send").disabled = !!recording || busy || running || !health || !current || !$("prompt").value.trim();
   $("stop").hidden = !running;
   $("stop").disabled = !running || busy;
   $("composer-status").textContent = notice || (running ? "Working locally…" : !health ? "Ollama unavailable" : "");
@@ -262,12 +275,12 @@ async function refreshHealth() {
 async function sendMessage(event) {
   event.preventDefault();
   const prompt = $("prompt").value.trim();
-  if (!prompt || !chat() || busy || data.activeRun) return;
+  if (recording || !prompt || !chat() || busy || data.activeRun) return;
   busy = true;
   notice = "";
   render();
   try {
-    await request("/api/run", { chatId: selectedChat, prompt, mode: selectedMode, target: selectedMode === "desktop" ? desktopTarget : selectedMode === "browser" ? browserTarget : null, model: selectedModel, attachments: pendingAttachments.map(item => item.id) });
+    await request("/api/run", { chatId: selectedChat, effort: Number($("effort").value), prompt, mode: selectedMode === "code" && !pendingAttachments.length && /^(hi|hello|hey|thanks|thank you|how are you)[ !?.]*$/i.test(prompt) ? "chat" : selectedMode, target: selectedMode === "desktop" ? desktopTarget : selectedMode === "browser" ? browserTarget : null, model: selectedModel, attachments: pendingAttachments.map(item => item.id) });
     pendingAttachments = []; renderAttachments();
     $("prompt").value = "";
     selectedTab = "conversation";
@@ -281,7 +294,7 @@ $("projects").addEventListener("click", event => {
 });
 $("chats").addEventListener("click", event => {
   const button = event.target.closest("[data-chat]");
-  if (button) select(selectedProject, button.dataset.chat);
+  if (button) { const item= data.chats.find(c=>c.id===button.dataset.chat); $("search").value=""; select(item.projectId,item.id); }
 });
 $("new-chat").addEventListener("click", async () => {
   try {
@@ -407,6 +420,7 @@ $("general-chat").addEventListener("click", () => {
 $("model-select").addEventListener("change", () => {
   selectedModel = $("model-select").value;
   localStorage.setItem("workspace-model", selectedModel);
+  warmSelected();
   health = installedModels.some(model => model.name === selectedModel);
   render();
 });
@@ -452,11 +466,14 @@ $("stop").addEventListener("click", async () => {
 });
 $("prompt").addEventListener("input", render);
 $("prompt").addEventListener("keydown", event => {
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") $("composer").requestSubmit();
+  if (event.key !== "Enter" || event.isComposing || event.shiftKey) return;
+  event.preventDefault();
+  if (!event.repeat && !$("send").disabled) $("composer").requestSubmit();
 });
 refreshData();
 refreshHealth();
-setInterval(refreshData, 1200);
+setInterval(() => { if (data?.activeRun) refreshData(); }, 300);
+setInterval(() => { if (!data?.activeRun) refreshData(); }, 1500);
 setInterval(refreshHealth, 10000);
 
 
@@ -468,7 +485,7 @@ setInterval(refreshHealth, 10000);
 
 
 let sourceProject, originalText;
-async function loadSource() {
+async function loadSource() { $("source-text").value=""; originalText=undefined;
   try {
     const result = await request("/api/editor", {projectId:sourceProject,file:$("source-file").value});
     originalText = result.text;
@@ -478,16 +495,17 @@ async function loadSource() {
 }
 $("edit-source").onclick = async () => {
   try {
+    if (sourceProject === selectedProject && $("edit-form").parentNode === $("dock")) return showFiles(true);
     sourceProject = selectedProject;
     const {files} = await request("/api/editor", {projectId:sourceProject});
     if (!files.length) throw Error("Approve editable files in Open Repository first.");
     $("source-file").replaceChildren(...files.map(file => new Option(file,file)));
-    $("editor").showModal();
+    $("dock").append($("edit-form")); $("choose").hidden=true; showFiles(true);
     await loadSource();
   } catch (error) { notice = error.message; render(); }
 };
 $("source-file").onchange = loadSource;
-$("close-editor").onclick = () => $("editor").close();
+$("close-editor").onclick = () => showFiles(false);
 $("edit-form").onsubmit = async event => {
   event.preventDefault();
   try {
@@ -576,46 +594,176 @@ function wav(samples) {
   for(let i=0;i<array.length;i+=8192) binary+=String.fromCharCode(...array.subarray(i,i+8192));
   return btoa(binary);
 }
-let recording=null;
-$("voice").onclick=async () => {
-  if(recording){await recording();return;}
-  const chatId=selectedChat;
-  $("voice").disabled=true;
-  let stream,context;
-  try {
-    stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
-    context=new AudioContext({sampleRate:16000});
-    await context.resume();
-    const audio=[];
-    const source=context.createMediaStreamSource(stream);
-    const capture=context.createScriptProcessor(4096,1,1);
-    capture.onaudioprocess=event=>audio.push(...event.inputBuffer.getChannelData(0));
-    source.connect(capture);
-    capture.connect(context.destination);
-    const timer=setTimeout(()=>recording?.(),30000);
-    recording=async () => {
-      recording=null;
-      clearTimeout(timer);
-      stream.getTracks().forEach(track=>track.stop());
-      capture.disconnect();
-      source.disconnect();
-      await context.close();
-      $("voice").disabled=true;
-      $("voice").textContent="Transcribing…";
-      try {
-        const result=await request("/api/voice",{audio:wav(audio)});
-        if(selectedChat!==chatId) throw Error("Chat changed. Dictate again in the intended chat.");
-        $("prompt").value=[$("prompt").value.trim(),result.text].filter(Boolean).join(" ");
-        $("prompt").focus();
-        notice="Review your voice draft before sending.";
-      } catch(error){notice=error.message;}
-      finally { $("voice").textContent="◉ Voice"; $("voice").disabled=false; render(); }
-    };
-    $("voice").textContent="● Stop mic";
-  } catch(error){
-    stream?.getTracks().forEach(track=>track.stop());
-    context?.close();
-    notice="Microphone unavailable: "+error.message;
+let recording = null;
+$("cancel-voice").onclick = () => recording?.finish(true);
+$("voice").onclick = async () => {
+  if (recording) return recording.finish(false);
+  if (!chat() || data?.activeRun) {notice="Choose an idle chat before dictating.";render();return;}
+  const field = $("prompt"), before = field.value, chatId = selectedChat;
+  const session = {finish:()=>{}, stopped:false};
+  recording = session;
+  $("voice").disabled = true;
+  field.readOnly = true;
+  notice = "Requesting microphone…";
+  render();
+  let stream, context, capture, source, timer, live, pending, energy = 0, last = 0;
+  const audio = [], levels = Array(94).fill(0);
+  const canvas = $("wave"), pen = canvas.getContext("2d");
+  function release() {
+    clearTimeout(timer); clearInterval(live);
+    stream?.getTracks().forEach(t => t.stop());
+    capture?.disconnect(); source?.disconnect();
+    if (context && context.state !== "closed") context.close().catch(()=>{});
+  }
+  function reset() {
+    if (recording !== session) return;
+    recording = null;
+    $("voice-strip").hidden = true;
+    field.readOnly = false;
+    $("voice").disabled = false;
+    $("voice").textContent = "◉ Voice";
     render();
-  } finally { $("voice").disabled=false; }
+  }
+  async function transcribe(partial) {
+    if (energy < .004 || audio.length < 6400) return false;
+    const result = await request("/api/voice",{audio:wav(audio),partial});
+    if (recording !== session || selectedChat !== chatId || (partial && session.stopped) || !result.text) return false;
+    field.value = [before.trimEnd(),result.text].filter(Boolean).join(" ").slice(0,field.maxLength);
+    field.scrollTop = field.scrollHeight;
+    return true;
+  }
+  session.finish = async cancel => {
+    if (recording !== session) return;
+    if (cancel) {
+      session.stopped = true; release(); field.value = before;
+      notice = "Dictation cancelled."; reset(); return;
+    }
+    if (session.stopped) return;
+    session.stopped = true;
+    release();
+    $("voice").disabled = true;
+    $("voice").textContent = "Finishing…";
+    $("mic-state").textContent = "Whisper · final pass";
+    try {
+      await pending;
+      if (recording !== session) return;
+      const ok = await transcribe(false);
+      if (recording !== session) return;
+      notice = ok ? "Review before sending." : "No clear speech. Check your input device.";
+      field.focus();
+    } catch(e){ if(recording === session) notice = e.message; }
+    finally { reset(); }
+  };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    if (recording !== session || selectedChat !== chatId) {release(); reset(); return;}
+    context = new AudioContext({sampleRate:16000});
+    await context.resume();
+    if (recording !== session) {release(); return;}
+    source = context.createMediaStreamSource(stream);
+    capture = context.createScriptProcessor(1024,1,1);
+    capture.onaudioprocess = event => {
+      if (session.stopped) return;
+      const chunk = event.inputBuffer.getChannelData(0);
+      audio.push(...chunk);
+      const rms = Math.sqrt(chunk.reduce((n,x)=>n+x*x,0)/chunk.length);
+      energy = Math.max(energy,rms);
+      levels.push(Math.min(1,rms*9)); levels.shift();
+      pen.clearRect(0,0,564,44);
+      pen.fillStyle = "#b4cfff";
+      levels.forEach((v,i)=>pen.fillRect(i*6,21-v*20,3,2+40*v));
+      const seconds = Math.floor(audio.length/16000);
+      $("mic-state").textContent = energy<.004 && seconds>2 ? "Mic too quiet" : "Listening · "+seconds+"s";
+    };
+    source.connect(capture); capture.connect(context.destination);
+    $("voice-strip").hidden = false;
+    $("voice").textContent = "■ Stop mic";
+    $("voice").disabled = false;
+    notice = "";
+    live = setInterval(()=>{
+      if (selectedChat !== chatId) return session.finish(true);
+      if (pending || session.stopped || audio.length === last) return;
+      last = audio.length;
+      pending = transcribe(true).catch(e=>{ if(recording===session) {notice=e.message;render();} }).finally(()=>pending=null);
+    },2000);
+    timer = setTimeout(()=>session.finish(false),30000);
+    render();
+  } catch(e) {
+    release();
+    if (recording === session) {notice = "Microphone unavailable · "+e.message;reset();}
+  }
 };
+function showFiles(open) {
+  $("dock").hidden=!open;
+  document.querySelector(".preview").classList.toggle("editing",open);
+  $("files-tab").classList.toggle("chosen",open);
+  $("preview-tab").classList.toggle("chosen",!open);
+}
+$("files-tab").onclick=()=>showFiles(true);
+$("preview-tab").onclick=()=>showFiles(false);
+$("choose").onclick=()=>$("edit-source").click();
+$("search").oninput=renderSidebar;
+const navigation=document.querySelector(".sidebar");
+navigation.prepend($("start-chat"),$("general-chat"),$("open-repo"));
+
+const levels = ["Light", "Balanced", "Deep"];
+const effort = $("effort");
+effort.value = localStorage.getItem("ally-effort") ?? "1";
+effort.oninput = () => {
+  $("effort-label").textContent = levels[effort.value];
+  effort.setAttribute("aria-valuetext", levels[effort.value]);
+  effort.style.setProperty("--fill", (50 * effort.value) + "%");
+  localStorage.setItem("ally-effort", effort.value);
+};
+effort.oninput();
+const download = $("download-model");
+let pulling = false;
+function describeModel() {
+  const installed = installedModels.some(m => m.name === download.value);
+  $("model-details").textContent = "Selected · " + selectedModel + " · " + levels[effort.value] + ". Choose any installed local Ollama model in the top bar.";
+  $("download-info").textContent = installed ? "Already installed. Select it in the top bar." :
+    ({ "qwen3.5:4b": "Compact · about 3.3 GB", "qwen3:8b": "Default · about 5.2 GB", "qwen3.5:9b": "Larger · about 6.6 GB. May spill to CPU with 8 GB VRAM" })[download.value] + ". Downloads public weights over the internet. No project data is sent.";
+  $("download-approve").disabled = installed || pulling;
+}
+download.onchange = describeModel;
+$("models-open").onclick = () => { describeModel(); $("models-dialog").showModal(); };
+$("models-close").onclick = () => $("models-dialog").close();
+$("download-approve").onclick = async () => {
+  pulling = true;
+  download.disabled = true;
+  describeModel();
+  $("download-state").textContent = "Downloading " + download.value + "… You can close this panel.";
+  try {
+    await request("/api/pull", { model:download.value, approved:true });
+    await refreshHealth();
+    $("download-state").textContent = download.value + " installed. Select it in the top bar.";
+  } catch (e) { $("download-state").textContent = e.message; }
+  finally { pulling = false; download.disabled = false; describeModel(); }
+};
+
+const preload = $("preload");
+preload.checked = localStorage.getItem("ally-preload") === "yes";
+async function warmSelected() {
+  if (!preload.checked || data?.activeRun) return;
+  const name = selectedModel;
+  $("warm-status").textContent = "Loading " + name + "…";
+  try {
+    await request("/api/warm", {model:name});
+    if (selectedModel === name) $("warm-status").textContent = name + " loaded.";
+  } catch (e) { $("warm-status").textContent = e.message; }
+}
+preload.onchange = () => {
+  localStorage.setItem("ally-preload",preload.checked ? "yes" : "no");
+  warmSelected();
+};
+warmSelected();
+
+function expandPanel(open) {
+  document.querySelector(".preview").classList.toggle("expanded",open);
+  $("expand-preview").setAttribute("aria-pressed",String(open));
+  $("expand-preview").title = open ? "Restore panel" : "Expand panel";
+  $("expand-preview").setAttribute("aria-label",$("expand-preview").title);
+  $("expand-preview").textContent = open ? "Restore" : "⛶";
+}
+$("expand-preview").onclick = () => expandPanel($("expand-preview").getAttribute("aria-pressed") !== "true");
+document.addEventListener("keydown", e => {if (e.key === "Escape") expandPanel(false);});

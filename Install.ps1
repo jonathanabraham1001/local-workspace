@@ -22,10 +22,10 @@ foreach($item in @(@('node.exe','OpenJS.NodeJS.LTS'),@('git.exe','Git.Git'),@('p
   }
 }
 New-Item -ItemType Directory -Force -Path $dest,$tools,(Join-Path $dest 'state') | Out-Null
-foreach($file in 'Voice.ps1','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
+foreach($file in 'Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
 }
-foreach($dir in 'public','template'){
+foreach($dir in 'public','template','fonts'){
   $target=Join-Path $dest $dir
   New-Item -ItemType Directory -Path $target -Force | Out-Null
   Get-ChildItem (Join-Path $PSScriptRoot $dir) -File | Copy-Item -Destination $target -Force
@@ -40,6 +40,7 @@ if(!$CheckOnly){
   try {RunStep node.exe @('scripts/postinstall.js')} finally {Pop-Location}
   RunStep node.exe @((Join-Path $tools 'node_modules\playwright\cli.js'),'install','firefox')
   RunStep python.exe @('-m','pip','install','--target',(Join-Path $dest 'state\python-deps'),'pypdf')
+  if ((Read-Host 'Install offline English Whisper voice models and CLI (about 650 MB)? Type YES or press Enter to skip') -eq 'YES') { & (Join-Path $dest 'Install-Voice.ps1') }
   $env:OLLAMA_NO_CLOUD='1'
   if(!(Get-Process ollama -ErrorAction SilentlyContinue)){Start-Process ollama.exe -ArgumentList serve -WindowStyle Hidden; Start-Sleep 4}
   if(!(ollama.exe list | Select-String '^qwen3:8b\s')){RunStep ollama.exe @('pull','qwen3:8b')}

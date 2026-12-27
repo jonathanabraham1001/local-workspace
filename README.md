@@ -10,6 +10,16 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
+## Using the workspace
+
+Find projects and recent chats on the left. Use the middle pane for conversation, changes, tests and tools. Switch between Open file and Live preview on the right. Press **Enter** to send or **Shift+Enter** for a new line.
+
+- Choose **Chat** for quick questions without repository tools. Short standalone greetings in Code mode also go straight to Ollama. Use **Code** for project work.
+- Choose a local model in the top bar. **Models** offers optional downloads with explicit approval and a preload switch to reduce cold starts. Preloading reserves memory. Larger models may use CPU as well as GPU. Actual speed depends on hardware, context and model. Installed models need compatible chat and tool support for coding.
+- Drag the effort slider. Light, Balanced and Deep change answer budgets and instructions. Deep requests thinking for supported Qwen chat models. Coding uses OpenCode instructions and configured output limits. The settings persist in this app profile.
+- For a fictional portfolio, choose **Portfolio** in a new web project. Describe the person, roles, projects, and preferences. Local Qwen generates structured content and selects the background and accent. A reusable template turns it into a responsive page with expandable case studies, writing and embedded Lilita One and Outfit fonts. Font licenses are included in fonts/ and the exported HTML. The Changes panel abbreviates embedded font data. Use the expand button in Live preview to check the wider layout.
+- For a fresh generated project, select **Build page** and describe the site, its content, layout, responsive behavior and interactions. Provide a written brief, as this mode does not fetch URLs. It asks Ollama for a self-contained index.html, validates basic structure and quoted fragment targets, checks for script errors and layout problems in isolated Firefox at 375px and 1280px, retries one invalid draft, then writes only over the unchanged starter and runs its tests. Review the diff and preview before continuing in Code. Generated scripts are untrusted. Keep them in the sandboxed preview. Passing structure tests does not guarantee visual quality or correct interactions.
+
 ## What we’re building
 
 The goal is to let a developer steer a coding assistant on a Windows PC, from the first question through a verified change, with local inference and no per-token API bill. You can write code yourself, delegate a specific edit, or pause to review a decision. The workspace puts the conversation, the actual file changes and the running page together so you can judge the result yourself.
@@ -60,6 +70,6 @@ Source files are included here. User projects, model weights, chats, profiles, u
 
 Use **New chat** inside a project or **General chat** for everyday questions. Pin a project or conversation to keep it at the top of its list. Open **Profile · Usage** for your display name and actual input/output tokens across saved chats. Earlier turns without usage data are excluded.
 
-Choose **Voice**, allow microphone access, speak, then click **Stop mic**. Recording stops automatically after 30 seconds. Windows desktop speech recognition converts the recording into an editable draft locally. A compatible installed Windows speech recognizer is required. Review names and code before sending.
+Choose the optional Whisper download in setup, or run Install-Voice.ps1 in the installed app folder. The script verifies SHA-256 hashes for [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/b5907) and the [English models](https://huggingface.co/ggerganov/whisper.cpp). Choose **Voice**, allow microphone access and speak. Watch the waveform and draft from base.en, updated every few seconds. **Stop mic** runs small.en on the full recording. Cancel restores the original text. Recording stops after 30 seconds. Audio passes to the local CLI through standard input. Review the final draft before sending.
 
 Use **Share** to review and trim the transcript, then copy it, save Markdown or open the system share sheet where supported. No public link is created.
