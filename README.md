@@ -1,5 +1,13 @@
 # Code Ally
 
+**[Download Code Ally for Windows (ZIP)](https://github.com/frequently-svg/local-workspace/releases/latest/download/Code-Ally-Windows.zip)** · [Releases and checksums](https://github.com/frequently-svg/local-workspace/releases)
+
+1. Download the ZIP and choose **Extract All** in File Explorer.
+2. Double-click **Install Code Ally.cmd** and type **YES**. Keep the setup window open while it downloads the tools and model.
+3. Open **Code Ally** from your desktop. Choose **General chat**, or create a disposable project and ask the assistant to change a heading.
+
+Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space and an internet connection for setup. Windows may request approval for missing prerequisites. The setup script is unsigned and available for inspection in [Install.ps1](Install.ps1). Your projects and chats stay on your PC. To retry setup, run the same installer again.
+
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
 ## What we’re building
@@ -26,7 +34,7 @@ Ask for a headline change, inspect the changed lines, check the test output and 
 - [Local chat](local-chat.cjs) and [document extraction](extract-document.py) prepare local context and report usage.
 - [Desktop control](desktop-control.cjs) resolves the approved target and delivers the permitted action.
 
-## Windows setup
+## Manual setup for developers
 
 Install Git, Node.js, Python, Microsoft Edge and Ollama. Clone this repository into a folder named local-workspace. From that folder in PowerShell:
 
@@ -44,5 +52,6 @@ The launcher expects the standard Windows per-user Ollama and npm locations. The
 Use Open Repository to approve editable paths and a test runner. Only run tests in repositories you trust, since tests execute local code. Review tool permissions and physical desktop inputs carefully. Isolated browser automation can visit explicitly approved sites. Do not paste passwords into chat. Temporary browser placeholders and output redaction are conveniences, not a secure credential vault. Use simulated accounts for testing.
 
 Source files are included here. User projects, model weights, chats, profiles, uploaded files and runtime output are excluded.
+
 
 

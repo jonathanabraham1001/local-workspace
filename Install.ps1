@@ -1,0 +1,58 @@
+param([switch]$CheckOnly)
+$ErrorActionPreference='Stop'
+$base=Join-Path $env:LOCALAPPDATA 'CodeAlly'
+if($CheckOnly){$base=Join-Path $env:TEMP ('Ally check '+[guid]::NewGuid())}
+$dest=Join-Path $base 'app'
+$tools=Join-Path $base 'tools'
+function RunStep {
+  param($Exe,[string[]]$Arguments)
+  & $Exe @Arguments
+  if($LASTEXITCODE){throw "Step failed: $Exe $Arguments. Fix the error above and run setup again."}
+}
+Write-Host 'Code Ally | Windows setup' -ForegroundColor Green
+Write-Host "Install folder: $dest"
+Write-Host 'Downloads public packages and local Qwen3 8B weights if missing. Allow 12 GB free.'
+if(!$CheckOnly -and (Read-Host 'Type YES to install and create a desktop shortcut') -ne 'YES'){exit 0}
+foreach($item in @(@('node.exe','OpenJS.NodeJS.LTS'),@('git.exe','Git.Git'),@('python.exe','Python.Python.3.13'),@('ollama.exe','Ollama.Ollama'))){
+  $cmd=Get-Command $item[0] -ErrorAction SilentlyContinue
+  if(!$cmd -or ($item[0] -eq 'python.exe' -and $cmd.Source -like '*\WindowsApps\*')){
+    if($CheckOnly){Write-Host "Missing $($item[1])";continue}
+    RunStep winget.exe @('install','--exact','--id',$item[1],'--source','winget')
+    $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User')
+  }
+}
+New-Item -ItemType Directory -Force -Path $dest,$tools,(Join-Path $dest 'state') | Out-Null
+foreach($file in 'server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
+}
+foreach($dir in 'public','template'){
+  $target=Join-Path $dest $dir
+  New-Item -ItemType Directory -Path $target -Force | Out-Null
+  Get-ChildItem (Join-Path $PSScriptRoot $dir) -File | Copy-Item -Destination $target -Force
+}
+RunStep node.exe @('--check',(Join-Path $dest 'server.cjs'))
+RunStep node.exe @('--test',(Join-Path $dest 'template\page.test.cjs'))
+if(!$CheckOnly){
+  RunStep npm.cmd @('install','--prefix',$tools,'@opencode/cli@2.6.4','@playwright/mcp@0.0.88','agent-desktop@1.4.1','--no-audit','--no-fund')
+  Push-Location (Join-Path $tools 'node_modules\@opencode\cli')
+  try {RunStep node.exe @('postinstall.mjs')} finally {Pop-Location}
+  Push-Location (Join-Path $tools 'node_modules\agent-desktop')
+  try {RunStep node.exe @('scripts/postinstall.js')} finally {Pop-Location}
+  RunStep node.exe @((Join-Path $tools 'node_modules\playwright\cli.js'),'install','firefox')
+  RunStep python.exe @('-m','pip','install','--target',(Join-Path $dest 'state\python-deps'),'pypdf')
+  $env:OLLAMA_NO_CLOUD='1'
+  if(!(Get-Process ollama -ErrorAction SilentlyContinue)){Start-Process ollama.exe -ArgumentList serve -WindowStyle Hidden; Start-Sleep 4}
+  if(!(ollama.exe list | Select-String '^qwen3:8b\s')){RunStep ollama.exe @('pull','qwen3:8b')}
+}
+$folder=if($CheckOnly){$base}else{[Environment]::GetFolderPath('DesktopDirectory')}
+$link=Join-Path $folder 'Code Ally.lnk'
+if((Test-Path $link) -and !(Test-Path (Join-Path $base 'installed.flag'))){$link=Join-Path $folder 'Code Ally (local install).lnk'}
+$shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+$shortcut.TargetPath="$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+$shortcut.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $dest 'Start-Workspace.ps1')+'"'
+$shortcut.WorkingDirectory=$dest
+$shortcut.IconLocation="$env:WINDIR\System32\shell32.dll,13"
+$shortcut.Save()
+Write-Host "Shortcut: $link"
+if(!$CheckOnly){Set-Content (Join-Path $base 'installed.flag') 'installed'; Start-Process -FilePath $link -WindowStyle Normal}
+

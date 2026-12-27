@@ -16,7 +16,8 @@ const PREVIEW_PORT = 43119;
 const ORIGIN = "http://127.0.0.1:" + PORT;
 const PREVIEW_ORIGIN = "http://127.0.0.1:" + PREVIEW_PORT;
 const MODEL = "ollama/qwen3:8b";
-const OPEN_CODE = path.join(process.env.APPDATA, "npm", "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+const bundledCLI = path.join(ROOT, "..", "tools", "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+const OPEN_CODE = fs.existsSync(bundledCLI) ? bundledCLI : path.join(process.env.APPDATA, "npm", "node_modules", "@opencode", "cli", "bin", "opencode.exe");
 const OPEN_CODE_POLICY = [
   { action: "provider.use", resource: "*", effect: "deny" },
   { action: "provider.use", resource: "ollama", effect: "allow" },
@@ -425,6 +426,7 @@ const preview = http.createServer((req, res) => {
 });
 app.listen(PORT, "127.0.0.1", () => console.log("Workspace ready at " + ORIGIN));
 preview.listen(PREVIEW_PORT, "127.0.0.1", () => console.log("Preview ready at " + PREVIEW_ORIGIN));
+
 
 
 
