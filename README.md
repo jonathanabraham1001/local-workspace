@@ -1,4 +1,4 @@
-# Local Workspace
+# Code Ally
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
@@ -44,4 +44,5 @@ The launcher expects the standard Windows per-user Ollama and npm locations. The
 Use Open Repository to approve editable paths and a test runner. Only run tests in repositories you trust, since tests execute local code. Review tool permissions and physical desktop inputs carefully. Isolated browser automation can visit explicitly approved sites. Do not paste passwords into chat. Temporary browser placeholders and output redaction are conveniences, not a secure credential vault. Use simulated accounts for testing.
 
 Source files are included here. User projects, model weights, chats, profiles, uploaded files and runtime output are excluded.
+
 
