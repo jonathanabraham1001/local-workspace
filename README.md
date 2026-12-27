@@ -2,6 +2,30 @@
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
+## What we’re building
+
+The goal is to let a developer steer a coding assistant on a Windows PC, from the first question through a verified change, with local inference and no per-token API bill. You can write code yourself, delegate a specific edit, or pause to review a decision. The workspace puts the conversation, the actual file changes and the running page together so you can judge the result yourself.
+
+## How a request becomes a verified change
+
+1. **Choose the project.** Open Repository registers an existing local Git root in place. You choose editable paths, optional read-only context, a test runner and a preview entry or running loopback development server. The workspace keeps chats and project settings in local state.
+2. **Choose how to work.** General chat sends messages and extracted document text directly to Ollama. Code mode starts OpenCode in the selected folder with the chosen local model and scoped tool permissions. The source editor also lets you make changes by hand.
+3. **Watch the agent work.** OpenCode sends its model requests to Ollama on loopback. The model proposes tool actions and OpenCode applies its permission rules. The workspace reads JSON events from the CLI, records tool results and displays the answer. A saved session ID lets you steer the next turn. Token counts come from the inference engine or OpenCode when reported.
+4. **Check the result independently.** After a code run, the workspace collects a Git diff for the approved files, includes new source files and runs the configured test separately. The Changes and Tests views show the evidence. The preview reloads from the working tree. The diff is cumulative against Git HEAD, so it can also include earlier edits in scope.
+5. **Exercise the interface.** Browser mode starts Playwright MCP with a fresh, isolated Firefox profile. Desktop mode uses Vercel Agent Desktop to find the approved Windows window and control by name, focus it and deliver one approved mouse or keyboard action. Check the resulting screen text or application state before treating an action as successful.
+
+### Try it on a disposable project
+
+Ask for a headline change, inspect the changed lines, check the test output and compare the rendered heading in Live preview. Then use Tools to have the isolated browser click a local button and read the resulting status. If an edit fails, use the same chat to give a narrower instruction. Review requests to expand access before granting them.
+
+## Where to inspect the source
+
+- [Workspace UI](public/app.js) handles projects, conversations, attachments, decisions and the preview.
+- [Local server](server.cjs) starts runs, saves history, collects diffs and tests, and serves the interface and preview.
+- [Integration settings](integrations.cjs) define repository scope, provider selection and tool permissions.
+- [Local chat](local-chat.cjs) and [document extraction](extract-document.py) prepare local context and report usage.
+- [Desktop control](desktop-control.cjs) resolves the approved target and delivers the permitted action.
+
 ## Windows setup
 
 Install Git, Node.js, Python, Microsoft Edge and Ollama. Clone this repository into a folder named local-workspace. From that folder in PowerShell:
@@ -20,3 +44,4 @@ The launcher expects the standard Windows per-user Ollama and npm locations. The
 Use Open Repository to approve editable paths and a test runner. Only run tests in repositories you trust, since tests execute local code. Review tool permissions and physical desktop inputs carefully. Isolated browser automation can visit explicitly approved sites. Do not paste passwords into chat. Temporary browser placeholders and output redaction are conveniences, not a secure credential vault. Use simulated accounts for testing.
 
 Source files are included here. User projects, model weights, chats, profiles, uploaded files and runtime output are excluded.
+
