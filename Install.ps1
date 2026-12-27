@@ -22,7 +22,7 @@ foreach($item in @(@('node.exe','OpenJS.NodeJS.LTS'),@('git.exe','Git.Git'),@('p
   }
 }
 New-Item -ItemType Directory -Force -Path $dest,$tools,(Join-Path $dest 'state') | Out-Null
-foreach($file in 'server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
+foreach($file in 'Voice.ps1','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
 }
 foreach($dir in 'public','template'){
@@ -55,4 +55,5 @@ $shortcut.IconLocation="$env:WINDIR\System32\shell32.dll,13"
 $shortcut.Save()
 Write-Host "Shortcut: $link"
 if(!$CheckOnly){Set-Content (Join-Path $base 'installed.flag') 'installed'; Start-Process -FilePath $link -WindowStyle Normal}
+
 

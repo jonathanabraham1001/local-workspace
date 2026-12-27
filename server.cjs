@@ -353,8 +353,30 @@ const app = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/api/models") return sendJson(res, 200, { models: await localChat.models(), defaultModel: "qwen3:8b" });
     if (req.method === "POST" && pathname.startsWith("/api/")) {
       if (req.headers.origin !== ORIGIN) return sendJson(res, 403, { error: "Requests must originate from the local workspace." });
-      const body = await getBody(req, pathname === "/api/attachments" ? 8 * 1024 * 1024 : 1500000);
+      const body = await getBody(req, ["/api/voice","/api/attachments"].includes(pathname) ? 8 * 1024 * 1024 : 1500000);
       if (pathname === "/api/attachments") return sendJson(res, 201, localChat.storeAttachment(body));
+      if (pathname === "/api/pin") {
+        const target = body.kind === "project" ? projectById(body.id) : chatById(body.id);
+        if (!target) throw Error("Choose an existing project or chat.");
+        target.pinned = Boolean(body.pinned);
+        save();
+        return sendJson(res, 200, { pinned: target.pinned });
+      }
+      if (pathname === "/api/voice") {
+        if (typeof body.audio !== "string" || body.audio.length > 1450000 || !body.audio.startsWith("UklG")) throw Error("Expected a short WAV recording.");
+        const processResult = await new Promise((resolve,reject) => {
+          const worker = spawn("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(ROOT,"Voice.ps1")],{windowsHide:true,timeout:30000});
+          let text = "";
+          worker.stdout.setEncoding("utf8");
+          worker.stdout.on("data", chunk => text += chunk);
+          worker.stderr.resume();
+          worker.stdin.on("error", () => {});
+          worker.on("error",reject);
+          worker.on("close", code => code === 0 ? resolve(text.trim()) : reject(Error("Could not transcribe. Check Windows offline speech recognition and try again.")));
+          worker.stdin.end(body.audio);
+        });
+        return sendJson(res, 200, { text:processResult });
+      }
       if (pathname === "/api/editor") {
         const project = projectById(body.projectId);
         if (!project || project.kind === "chat") throw Error("Select a coding project.");
@@ -426,6 +448,7 @@ const preview = http.createServer((req, res) => {
 });
 app.listen(PORT, "127.0.0.1", () => console.log("Workspace ready at " + ORIGIN));
 preview.listen(PREVIEW_PORT, "127.0.0.1", () => console.log("Preview ready at " + PREVIEW_ORIGIN));
+
 
 
 

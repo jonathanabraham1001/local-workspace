@@ -999,3 +999,11 @@ dialog input[type=checkbox],.check-label input{width:auto;margin:0;accent-color:
 #editor{width:min(920px,90vw);max-width:95vw}
 #source-text{height:55vh;max-height:60vh;font:14px/1.55 Consolas,monospace;white-space:pre;background:#111518;padding:12px}
 #edit-status{color:#a9dbbe}
+.thread-actions{display:flex;gap:6px;flex-shrink:0;align-items:center}
+.thread-actions button,#share button{padding:7px 9px;border-radius:6px;background:#29312f;color:#c1d9cc;font-size:12px}
+#export-text{width:100%;height:38vh;background:#14181b;color:#e0e5e3;padding:12px;border:1px solid #47534d;border-radius:8px;line-height:1.5}
+#usage h3{color:#9cddba;font-size:21px;margin:18px 0}
+#usage p{line-height:1.6}
+#pin-project{font-size:11px;margin-top:6px}
+#voice{white-space:nowrap;color:#a1dab6}
+.project-list{max-height:33vh;overflow-y:auto}

@@ -70,9 +70,13 @@ function timeLabel(value) {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 function renderSidebar() {
-  $("projects").innerHTML = data.projects.filter(item => item.kind !== "chat").map(item => '<button class="project-row ' + (item.id === selectedProject ? "selected" : "") + '" data-project="' + html(item.id) + '" aria-pressed="' + (item.id === selectedProject) + '"><span class="project-mark">{ }</span><span class="row-text"><span class="row-name">' + html(item.name) + '</span><span class="row-meta">' + (item.kind === "repository" ? "Existing local Git repo" : "Local web project") + '</span></span></button>').join("");
-  const chats = data.chats.filter(item => item.projectId === selectedProject);
-  $("chats").innerHTML = chats.map(item => '<button class="chat-row ' + (item.id === selectedChat ? "selected" : "") + '" data-chat="' + html(item.id) + '" aria-pressed="' + (item.id === selectedChat) + '"><span class="chat-icon">▱</span><span class="row-text"><span class="row-name">' + html(item.title) + '</span><span class="row-meta">' + timeLabel(item.createdAt) + ' · ' + item.runs.length + ' ' + (item.runs.length === 1 ? "turn" : "turns") + '</span></span></button>').join("");
+  const pinsFirst = (a,b) => Number(!!b.pinned) - Number(!!a.pinned);
+  $("pin-chat").textContent = chat()?.pinned ? "Unpin" : "Pin";
+  $("share-chat").disabled = !chat()?.runs.length;
+  $("profile-btn").textContent = (localStorage.getItem("ally-name") || "Profile") + " · Usage";
+  $("projects").innerHTML = data.projects.filter(item => item.kind !== "chat").sort(pinsFirst).map(item => '<button class="project-row ' + (item.id === selectedProject ? "selected" : "") + '" data-project="' + html(item.id) + '" aria-pressed="' + (item.id === selectedProject) + '"><span class="project-mark">{ }</span><span class="row-text"><span class="row-name">' + (item.pinned ? "★ " : "") + html(item.name) + '</span><span class="row-meta">' + (item.kind === "repository" ? "Existing local Git repo" : "Local web project") + '</span></span></button>').join("");
+  const chats = data.chats.filter(item => item.projectId === selectedProject).sort(pinsFirst);
+  $("chats").innerHTML = chats.map(item => '<button class="chat-row ' + (item.id === selectedChat ? "selected" : "") + '" data-chat="' + html(item.id) + '" aria-pressed="' + (item.id === selectedChat) + '"><span class="chat-icon">▱</span><span class="row-text"><span class="row-name">' + (item.pinned ? "★ " : "") + html(item.title) + '</span><span class="row-meta">' + timeLabel(item.createdAt) + ' · ' + item.runs.length + ' ' + (item.runs.length === 1 ? "turn" : "turns") + '</span></span></button>').join("");
   $("new-chat").disabled = !selectedProject;
   $("general-chat").classList.toggle("selected", generalChat());
 }
@@ -492,4 +496,126 @@ $("edit-form").onsubmit = async event => {
     $("edit-status").textContent = "Saved locally";
     await refreshData();
   } catch (error) { $("edit-status").textContent = error.message; }
+};
+
+$("start-chat").onclick = () => $("new-chat").click();
+async function pinItem(kind, item) {
+  try {
+    await request("/api/pin", { kind, id:item.id, pinned:!item.pinned });
+    await refreshData();
+  } catch(error) { notice=error.message; render(); }
+}
+$("pin-chat").onclick = () => pinItem("chat", chat());
+const pinProject = document.createElement("button");
+pinProject.className = "open-repository";
+pinProject.id = "pin-project";
+$("projects").after(pinProject);
+pinProject.onclick = () => pinItem("project", project());
+function updateProjectPin() {
+  pinProject.hidden = generalChat();
+  pinProject.textContent = project()?.pinned ? "★ Unpin project" : "☆ Pin project";
+}
+setInterval(updateProjectPin, 500);
+$("profile-btn").onclick = () => {
+  $("nickname").value = localStorage.getItem("ally-name") || "";
+  const runs = data.chats.flatMap(c => c.runs);
+  const rows = new Map();
+  for (const run of runs) {
+    if (!run.tokens) continue;
+    const name = run.model || "qwen3:8b";
+    const row = rows.get(name) || {input:0,output:0};
+    row.input += run.tokens.input;
+    row.output += run.tokens.output;
+    rows.set(name,row);
+  }
+  const total = [...rows.values()].reduce((n,row) => n + row.input + row.output,0);
+  $("usage").innerHTML = '<h3>' + total.toLocaleString() + ' recorded tokens</h3>' +
+    [...rows].map(([name,row]) => '<p><strong>'+html(name)+'</strong><br>'+row.input.toLocaleString()+' input · '+row.output.toLocaleString()+' output</p>').join("") +
+    '<p>'+runs.filter(r=>!r.tokens).length+' turns without usage data excluded. Totals cover saved chats on this PC.</p>';
+  $("profile").showModal();
+};
+$("profile-done").onclick = () => {
+  localStorage.setItem("ally-name",$("nickname").value.trim());
+  $("profile").close();
+  renderSidebar();
+};
+$("share-chat").onclick = () => {
+  $("export-text").value = chat().runs.map(run => "You:\n"+run.prompt+"\n\nCode Ally:\n"+run.assistant).join("\n\n---\n\n");
+  $("system-share").hidden = !navigator.share;
+  $("copy-chat").textContent = "Copy";
+  $("share").showModal();
+};
+$("share-close").onclick = () => $("share").close();
+$("copy-chat").onclick = async () => {
+  try { await navigator.clipboard.writeText($("export-text").value); $("copy-chat").textContent="Copied"; }
+  catch { $("export-text").select(); $("copy-chat").textContent="Press Ctrl+C"; }
+};
+$("save-chat").onclick = () => {
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([$ ("export-text").value],{type:"text/markdown"}));
+  link.download="Code-Ally-chat.md";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+};
+$("system-share").onclick = async () => {
+  try { await navigator.share({title:"Code Ally",text:$("export-text").value}); }
+  catch(e) { if(e.name !== "AbortError") $("system-share").textContent="Use Copy instead"; }
+};
+function wav(samples) {
+  const bytes=new ArrayBuffer(44+samples.length*2);
+  const view=new DataView(bytes);
+  function label(offset,text){for(let i=0;i<text.length;i++)view.setUint8(offset+i,text.charCodeAt(i));}
+  label(0,"RIFF"); view.setUint32(4,bytes.byteLength-8,true); label(8,"WAVEfmt ");
+  view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+  view.setUint32(24,16000,true); view.setUint32(28,32000,true);
+  view.setUint16(32,2,true); view.setUint16(34,16,true); label(36,"data");
+  view.setUint32(40,samples.length*2,true);
+  samples.forEach((sample,i)=>view.setInt16(44+2*i,Math.max(-1,Math.min(1,sample))*32767,true));
+  let binary="";
+  const array=new Uint8Array(bytes);
+  for(let i=0;i<array.length;i+=8192) binary+=String.fromCharCode(...array.subarray(i,i+8192));
+  return btoa(binary);
+}
+let recording=null;
+$("voice").onclick=async () => {
+  if(recording){await recording();return;}
+  const chatId=selectedChat;
+  $("voice").disabled=true;
+  let stream,context;
+  try {
+    stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+    context=new AudioContext({sampleRate:16000});
+    await context.resume();
+    const audio=[];
+    const source=context.createMediaStreamSource(stream);
+    const capture=context.createScriptProcessor(4096,1,1);
+    capture.onaudioprocess=event=>audio.push(...event.inputBuffer.getChannelData(0));
+    source.connect(capture);
+    capture.connect(context.destination);
+    const timer=setTimeout(()=>recording?.(),30000);
+    recording=async () => {
+      recording=null;
+      clearTimeout(timer);
+      stream.getTracks().forEach(track=>track.stop());
+      capture.disconnect();
+      source.disconnect();
+      await context.close();
+      $("voice").disabled=true;
+      $("voice").textContent="Transcribing…";
+      try {
+        const result=await request("/api/voice",{audio:wav(audio)});
+        if(selectedChat!==chatId) throw Error("Chat changed. Dictate again in the intended chat.");
+        $("prompt").value=[$("prompt").value.trim(),result.text].filter(Boolean).join(" ");
+        $("prompt").focus();
+        notice="Review your voice draft before sending.";
+      } catch(error){notice=error.message;}
+      finally { $("voice").textContent="◉ Voice"; $("voice").disabled=false; render(); }
+    };
+    $("voice").textContent="● Stop mic";
+  } catch(error){
+    stream?.getTracks().forEach(track=>track.stop());
+    context?.close();
+    notice="Microphone unavailable: "+error.message;
+    render();
+  } finally { $("voice").disabled=false; }
 };

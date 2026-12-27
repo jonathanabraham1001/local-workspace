@@ -55,3 +55,11 @@ Source files are included here. User projects, model weights, chats, profiles, u
 
 
 
+
+## Chat, voice and sharing
+
+Use **New chat** inside a project or **General chat** for everyday questions. Pin a project or conversation to keep it at the top of its list. Open **Profile · Usage** for your display name and actual input/output tokens across saved chats. Earlier turns without usage data are excluded.
+
+Choose **Voice**, allow microphone access, speak, then click **Stop mic**. Recording stops automatically after 30 seconds. Windows desktop speech recognition converts the recording into an editable draft locally. A compatible installed Windows speech recognizer is required. Review names and code before sending.
+
+Use **Share** to review and trim the transcript, then copy it, save Markdown or open the system share sheet where supported. No public link is created.
