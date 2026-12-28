@@ -12,17 +12,29 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
+## Ally Pilot · 0.8
+
+Click the compass beside your profile. A task stays on your computer. Use a disposable project and review the plan before approving it.
+
+- **Windows app** lists accessible, visible windows. Choose one and describe up to 12 actions on controls already visible, for example “Type ‘Aurora’ in Title, then click Preview and Next.” Pilot matches controls with a local model, shows the sequence, and checks the window, process and accessible names before each step. A changed or missing control stops the run. Plans expire after five minutes. Stop prevents further steps but cannot undo an input already delivered. Window names, controls and status labels may contain private data. Keep sensitive windows closed.
+- **Permissions** apply to the reviewed sequence. Some labels such as Publish or Delete trigger an extra confirmation. These checks use keywords and may miss risks. Never authorize a sequence you would not perform yourself. Use manual control for credentials, billing, accounts and deployments. A delivery receipt does not prove success inside another application. Pilot does not see the whole screen or operate arbitrary canvases.
+- **3D motion** uses a fixed Blender script with validated local model settings. Create a rotating cube, crystal or ring in six colors with optional floating motion. Download the editable .blend scene and a 640×360 MP4 at 12 fps. Rendering can take several minutes. Requires Blender 5.x in its default Windows folder or on PATH and FFmpeg on PATH.
+- **Edit video** imports an MP4 up to 32 MB for local trimming, muting, mirroring or grayscale export. FFmpeg is required. Keep the original. Studio writes results and frame sequences under state/studio and leaves them there. Save the files from the dialog before starting a new task. Optional media dependencies are not installed automatically.
+- **Model controls** beside the microphone explain the active model. Move the slider between Light, Balanced and Deep. Click a model to override Auto.
+- **Voice** supports microphone selection in your profile, amplification for quieter input and an improved final Whisper pass. The prompt wand removes filler and checks wording before showing a suggestion. The displayed length is in characters. Review the meaning before sending.
+- Delete via the three-dot menu removes an item from the visible library. Files and hidden records remain on this computer. This is not secure erasure.
+
 ## New in 0.7
 
 - **Ask Ally** has a model picker beside the microphone. Auto uses Qwen3 8B for coding and technical questions and prefers NVIDIA Nemotron 3 Nano 4B for quick chat when installed, with Qwen3.5 4B and the available local model as fallbacks. Deep chat favors Qwen3 8B. These are routing rules, not a universal accuracy ranking. General chat has no file tools. Choose a project to edit files. Manual choices persist in this app profile. [NVIDIA model and license](https://ollama.com/library/nemotron-3-nano:4b).
-- **Computer use** lists Windows apps on request. Choose a visible window and describe one action. Ally checks accessible control names locally and shows a proposed button click or literal text entry. Review before approving. One approval lasts 60 seconds. Keep the app unobscured, stay out of sensitive windows and never supply secrets. Some custom controls are inaccessible. No cloud account is required.
+
 - **Offline website copies** work from a prompt such as “Clone https://example.org/”. Confirm the public HTTPS address in Ally. An isolated Firefox session renders the page, collects same-site portfolio and writing routes (up to 50 pages) and writes a new private project. This is a browser-based capture with local interaction helpers, not a generated backend or an independent reconstruction by a language model. Original scripts, forms, external links and account flows are excluded. Dynamic layouts, animations and sites with third-party resources may differ. Only use pages you have permission to copy.
-- Left-click a project or chat to select it and reveal its menu. Right-click or use the three dots for the same options. Delete moves the item to Trash.
+- Left-click a project or chat to select it and reveal its menu. Right-click or use the three dots for the same options. Delete removes the item from the library.
 - To build the Windows installer from a clean checkout with Git and .NET Framework, run **.\\Build-Windows.ps1 -OutDir C:\\Temp\\AllyBuild**. The build runs the installer's --check mode.
 
 ## New in 0.6
 
-- Toggle the sidebar beside the app name. Expand a project to see its chats or search across all conversations. The three-dot menu pins, renames, shares, opens a separate window or moves the item to Trash. Restore from Trash to bring it back. Removing a project leaves files on disk. Share lets you review and export chat text and does not publish a project.
+- Toggle the sidebar beside the app name. Expand a project to see its chats or search across all conversations. Use the three-dot menu for pinning, renaming, sharing, opening another window and deleting.
 - File options in Open file are local to this app profile. Pin and rename a display label, share text, open another window or remove a file from the picker and restore it later. The underlying paths and repository permissions are unchanged.
 - Type a draft and choose the wand to suggest a clearer prompt using the selected local model. Review it before sending. Use the microphone for Whisper dictation. Profile usage includes reported planner and rewrite tokens.
 - Deep coding uses the selected local model sequentially for a plan, a critique, and OpenCode execution. Inspect Activity to read the advice, then check Changes and Tests. Planning and review only see the prompt. Only the coding step uses repository tools. Longer runs can take several minutes.

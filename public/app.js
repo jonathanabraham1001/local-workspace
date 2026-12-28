@@ -78,7 +78,7 @@ if (locationArgs.has("project")) {
   expanded.add(selectedProject);
   history.replaceState(null,"","/");
 }
-let trash = [];
+
 function row(item,nested=false) {
   const folder = !item.projectId;
   const key = folder ? "project" : "chat";
@@ -90,7 +90,7 @@ function renderSidebar() {
   $("pin-chat").textContent = chat()?.pinned ? "Unpin" : "Pin";
   $("pin-chat").disabled = !chat();
   $("share-chat").disabled = !chat()?.runs.length;
-  const name = localStorage.getItem("ally-name") || "Local profile";
+  const name = localStorage.getItem("ally-name") || "My profile";
   $("profile-btn").innerHTML = '<span class="initial">'+html(name[0].toUpperCase())+'</span>'+html(name)+'<small>Usage</small>';
   const q = $("search").value.trim().toLowerCase();
   const matches = text => text.toLowerCase().includes(q);
@@ -279,7 +279,6 @@ function render() {
 }
 async function refreshData() {
   try { data = await request("/api/state");
-    trash = [...data.projects,...data.chats].filter(item=>item.trashed);
     data.projects = data.projects.filter(p=>!p.trashed);
     data.chats = data.chats.filter(c=>!c.trashed && data.projects.some(p=>p.id===c.projectId));
     render();
@@ -315,13 +314,14 @@ async function sendMessage(event) {
   try {
     await request("/api/run", { chatId: selectedChat, effort: Number($("effort").value), prompt, mode:routeFor(prompt), target: selectedMode === "desktop" ? desktopTarget : selectedMode === "browser" ? browserTarget : null, model:$("composer-model").value==="auto"?automatic(routeFor(prompt)):selectedModel, attachments: pendingAttachments.map(item => item.id) });
     pendingAttachments = []; renderAttachments();
-    $("prompt").value = "";
+    $("prompt").value = "";fitPrompt();
     selectedTab = "conversation";
     await refreshData();
   } catch (error) { notice = error.message; }
   finally { busy = false; render(); }
 }
 const paths = {
+  pilot:"M12 2a10 10 0 1 0 .1 0 M8 16l2-6 6-2-2 6z",
   folder:"M3 6h6l2 2h10v11H3z M3 6V4h6l2 2",
   open:"M3 18V5h6l2 2h9v3 M3 19l3-8h16l-3 8z",
   panel:"M3 4h18v16H3z M9 4v16",
@@ -333,7 +333,7 @@ const paths = {
   attach:"M12 5v14 M5 12h14",send:"M12 20V4 M5 11l7-7 7 7"
 };
 function icon(key){return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[key]+'"/></svg>';}
-for(const [id,key] of Object.entries({"computer-btn":"panel","start-chat":"pen","general-chat":"chat","open-repo":"open","trash-open":"trash"})) $(id).insertAdjacentHTML("afterbegin",icon(key));
+for(const [id,key] of Object.entries({"computer-btn":"pilot","start-chat":"pen","general-chat":"chat","open-repo":"open"})) $(id).insertAdjacentHTML("afterbegin",icon(key));
 for(const [id,key,title] of [["sidebar-toggle","panel","Toggle sidebar"],["improve","wand","Improve prompt"],["voice","mic","Dictate"],["attach-file","attach","Attach files"],["send","send","Send"]]){
   $(id).innerHTML=icon(key);$(id).title=title;$(id).setAttribute("aria-label",title);
 }
@@ -385,10 +385,10 @@ menu.onclick=async e=>{
   }
   if(action==="share")return shareItems(folder?data.chats.filter(c=>c.projectId===target.id):[target],folder?"project chats":"conversation");
   const remove=action==="delete";
-  $("manage-title").textContent=remove?"Move to Trash?":"Rename "+kind;
-  $("manage-hint").textContent=remove?label+" will move to Trash. Files stay on disk.":"Changes the display name in Code Ally.";
+  $("manage-title").textContent=remove?"Delete from Code Ally?":"Rename "+kind;
+  $("manage-hint").textContent=remove?label+" will disappear from the library. Files stay on disk.":"Changes the display name in Code Ally.";
   $("rename-input").hidden=remove;$("rename-input").value=label;
-  $("manage-save").textContent=remove?"Move to Trash":"Save";
+  $("manage-save").textContent=remove?"Delete":"Save";
   $("manage").showModal();if(!remove)$("rename-input").select();
 };
 $("manage-cancel").onclick=()=>$("manage").close();
@@ -399,15 +399,6 @@ $("manage-save").onclick=async()=>{
     $("manage").close();await refreshData();
   } catch(e){$("manage-hint").textContent=e.message;}
 };
-$("trash-open").onclick=()=>{
-  $("trash-items").replaceChildren(...trash.map(t=>{
-    const b=document.createElement("button");b.textContent="Restore · "+(t.name||t.title);
-    b.onclick=async()=>{await request("/api/library",{kind:t.projectId?"chat":"project",id:t.id,action:"restore"});$("trash-dialog").close();await refreshData();};return b;
-  }));
-  if(!trash.length)$("trash-items").textContent="Trash is empty.";
-  $("trash-dialog").showModal();
-};
-$("trash-close").onclick=()=>$("trash-dialog").close();
 $("improve").onclick=async()=>{
   const prompt=$("prompt").value.trim(); if(!prompt || busy || recording || data.activeRun)return;
   busy=true;notice="Improving locally…";render();
@@ -415,12 +406,12 @@ $("improve").onclick=async()=>{
   try {
     const {draft}=await request("/api/improve",{prompt,model:$("composer-model").value==="auto"?automatic(routeFor(prompt)):selectedModel});
     notice="";if(current!==selectedChat)return;
-    $("suggestion").value=draft;$("draft").showModal();
+    $("draft-length").textContent=draft===prompt?"Already concise. No safe reduction found.":prompt.length+" → "+draft.length+" characters · Review before using";$("suggestion").value=draft;$("draft").showModal();
   } catch(e){notice=e.message;}
   finally{busy=false;await refreshData();}
 };
 $("discard").onclick=()=>$("draft").close();
-$("accept").onclick=()=>{$("prompt").value=$("suggestion").value.slice(0,6000);$("draft").close();$("prompt").focus();render();};
+$("accept").onclick=()=>{$("prompt").value=$("suggestion").value.slice(0,6000);$("draft").close();fitPrompt();$("prompt").focus();render();};
 $("new-chat").addEventListener("click", async () => {
   try {
     const created = await request("/api/chats", { projectId: selectedProject });
@@ -590,7 +581,8 @@ $("stop").addEventListener("click", async () => {
   } catch (error) { notice = error.message; }
   render();
 });
-$("prompt").addEventListener("input", render);
+function fitPrompt(){const el=$("prompt");el.style.height="auto";el.style.height=Math.min(210,Math.max(54,el.scrollHeight))+"px";}
+$("prompt").addEventListener("input",()=>{fitPrompt();render()});
 $("prompt").addEventListener("keydown", event => {
   if (event.key !== "Enter" || event.isComposing || event.shiftKey) return;
   event.preventDefault();
@@ -651,6 +643,7 @@ async function pinItem(kind, item) {
 }
 $("pin-chat").onclick = () => pinItem("chat", chat());
 $("profile-btn").onclick = () => {
+  $("mic-devices").click();
   $("nickname").value = localStorage.getItem("ally-name") || "";
   const runs = [...data.chats.flatMap(c => c.runs), ...data.chats.flatMap(c=>c.runs.filter(r=>r.consults).map(r=>({model:r.model,tokens:r.consults}))), ...(data.rewrites||[])];
   const rows = new Map();
@@ -744,11 +737,12 @@ $("voice").onclick = async () => {
     render();
   }
   async function transcribe(partial) {
-    if (energy < .004 || audio.length < 6400) return false;
-    const result = await request("/api/voice",{audio:wav(audio),partial});
+    if (energy < .002 || audio.length < 6400) return false;
+    const gain=Math.min(5,Math.max(1,.09/energy));
+    const result = await request("/api/voice",{audio:wav(audio.map(x=>x*gain)),partial});
     if (recording !== session || selectedChat !== chatId || (partial && session.stopped) || !result.text) return false;
     field.value = [before.trimEnd(),result.text].filter(Boolean).join(" ").slice(0,field.maxLength);
-    field.scrollTop = field.scrollHeight;
+    field.style.height=Math.min(210,field.scrollHeight)+"px";field.scrollTop = field.scrollHeight;
     return true;
   }
   session.finish = async cancel => {
@@ -774,7 +768,8 @@ $("voice").onclick = async () => {
     finally { reset(); }
   };
   try {
-    stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    const deviceId=localStorage.getItem("ally-device");
+    stream = await navigator.mediaDevices.getUserMedia({audio:{...(deviceId?{deviceId:{ideal:deviceId}}:{}),channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
     if (recording !== session || selectedChat !== chatId) {release(); reset(); return;}
     context = new AudioContext({sampleRate:16000});
     await context.resume();
@@ -792,7 +787,7 @@ $("voice").onclick = async () => {
       pen.fillStyle = "#b4cfff";
       levels.forEach((v,i)=>pen.fillRect(i*6,21-v*20,3,2+40*v));
       const seconds = Math.floor(audio.length/16000);
-      $("mic-state").textContent = energy<.004 && seconds>2 ? "Mic too quiet" : "Listening · "+seconds+"s";
+      $("mic-state").textContent = energy<.002 && seconds>2 ? "Mic too quiet" : "Listening · "+seconds+"s";
     };
     source.connect(capture); capture.connect(context.destination);
     $("voice-strip").hidden = false;
@@ -804,7 +799,7 @@ $("voice").onclick = async () => {
       if (pending || session.stopped || audio.length === last) return;
       last = audio.length;
       pending = transcribe(true).catch(e=>{ if(recording===session) {notice=e.message;render();} }).finally(()=>pending=null);
-    },2000);
+    },1500);
     timer = setTimeout(()=>session.finish(false),30000);
     render();
   } catch(e) {
@@ -971,7 +966,7 @@ function updatePicker(){
   }
   selector.options[0].textContent="Auto · "+automatic(routeFor($("prompt").value.trim()));
   selector.value=current;
-  selector.disabled=!!data?.activeRun;
+  selector.disabled=!!data?.activeRun;drawModel();
 }
 $("composer-model").onchange=()=>{
   const v=$("composer-model").value;
@@ -994,38 +989,131 @@ $("approve-copy").onclick=async()=>{
 };
 $("cancel-copy").onclick=()=>$("copy-dialog").close();
 
-let windows=[],planId;
-function resetPlan(){
-  planId=null;$("execute").hidden=true;$("inspect").hidden=false;$("action-info").textContent="";
+let windows=[],plan=null,kindPilot="desktop",working=false,cancelled=false,renderController;
+const help={
+ desktop:["Select a visible app. Review the steps once. Ally checks each control before acting. Keep sensitive information out of the task.","Type “hello” into Message, then click Preview and Next."],
+ animation:["Blender + FFmpeg · Make a rotating cube, ring or crystal. Choose blue, gold, red, green, purple or silver and 1–10 seconds.","A gold ring spinning and floating for 3 seconds"],
+ video:["FFmpeg · Select a local MP4 up to 32 MB. Trim up to 120 seconds, mirror, mute or convert to grayscale. Your original stays unchanged.","Keep the first 10 seconds, mirror and mute."]
+};
+function lockPilot(value){
+ working=value;
+ for(const el of document.querySelectorAll("#pilot-modes button,#windows,#clip,#app-task,#inspect,#execute"))el.disabled=value;
+ $("halt").hidden=!value;
 }
+function resetPlan(){
+ plan=null;$("execute").hidden=true;$("inspect").hidden=false;
+ $("steps").replaceChildren();$("action-info").textContent="";$("results").replaceChildren();
+}
+function switchPilot(mode){
+ resetPlan();kindPilot=mode;
+ for(const b of document.querySelectorAll("#pilot-modes button"))b.classList.toggle("chosen",b.dataset.kind===mode);
+ $("windows").hidden=mode!=="desktop";$("clip").hidden=mode!=="video";
+ $("pilot-help").textContent=help[mode][0];$("app-task").placeholder=help[mode][1];
+}
+$("pilot-modes").onclick=e=>{if(e.target.dataset.kind)switchPilot(e.target.dataset.kind)};
 $("app-task").oninput=resetPlan;
+$("clip").onchange=resetPlan;
 $("windows").onchange=resetPlan;
+function stopPilot(){
+ cancelled=true;renderController?.abort();
+ if(plan && kindPilot==="desktop")request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});
+ $("action-info").textContent="Stopped. A step already in progress may finish.";
+ $("execute").hidden=true;$("inspect").hidden=false;
+}
+$("halt").onclick=stopPilot;
 $("computer-close").onclick=()=> $("computer").close();
-$("computer").onclose=resetPlan;
+$("computer").onclose=()=>{if(working||plan)stopPilot();$("clip").value=""};
 $("computer-btn").onclick=async()=>{
- resetPlan();$("computer").showModal();$("windows").replaceChildren();$("action-info").textContent="Finding open apps…";
+ if(working)return;
+ switchPilot("desktop");$("computer").showModal();$("windows").replaceChildren();
  try{
   windows=(await request("/api/computer",{step:"list"})).windows;
   $("windows").replaceChildren(new Option("Choose a window",""),...windows.map((w,i)=>new Option(w.title+" · "+w.app,String(i))));
-  $("action-info").textContent="Review the proposed action before it runs.";
  }catch(e){$("action-info").textContent=e.message}
 };
 $("inspect").onclick=async()=>{
- const w=windows[$("windows").value];if(!w)return;
- const task=$("app-task").value;
- $("inspect").disabled=true;$("action-info").textContent="Matching controls locally…";
+ const w=windows[$("windows").value],task=$("app-task").value.trim(),file=$("clip").files[0];
+ if(!task||kindPilot==="desktop"&&!w){$("action-info").textContent=kindPilot==="desktop"?"Choose a window and describe the task.":"Describe your edit or animation first.";return;}
+ if(kindPilot==="video"&&(!file||file.size>32*1024*1024)){$("action-info").textContent="Choose an MP4 up to 32 MB.";return;}
+ resetPlan();cancelled=false;lockPilot(true);
+ $("action-info").textContent="Planning on this PC…";
  try{
-  const plan=await request("/api/computer",{...w,step:"plan",task,approved:true,model:$("composer-model").value==="auto"?automatic("desktop"):selectedModel});
-  if(!$("computer").open||task!==$("app-task").value||windows[$("windows").value]!==w)return;
-  planId=plan.id;const t=plan.target;
-  $("action-info").textContent=(t.button?"Click “"+t.button+"”":"Type “"+t.text+"” in “"+t.field+"”")+" in "+t.title+"? Approval expires in 60 seconds.";
-  $("inspect").hidden=true;$("execute").hidden=false;
- }catch(e){$("action-info").textContent=e.message}finally{$("inspect").disabled=false}
+  const model=$("composer-model").value==="auto"?automatic("desktop"):selectedModel;
+  plan=kindPilot==="desktop"?await request("/api/computer",{...w,step:"plan",task,approved:true,model}):await request("/api/studio",{step:"prepare",kind:kindPilot,task,model});
+  if(cancelled||!$("computer").open)return;
+  plan.next=0;
+  const c=plan.cfg;
+  const lines=plan.actions?.map(t=>t.description+(t.review?" · Ask first":""))||
+    (kindPilot==="animation"?["Create a "+c.color+" "+c.shape+" in Blender","Rotate"+(c.float?" and float":"")+" for "+c.seconds+(c.seconds===1?" second":" seconds"),"Save the scene and encode an MP4"]:[
+    "Start at "+c.start+"s · keep up to "+c.seconds+"s",[c.grayscale&&"Grayscale",c.mute&&"Mute",c.mirror&&"Mirror"].filter(Boolean).join(" · ")||"Keep original colors and sound","Export a new MP4"]);
+  for(const line of lines){const li=document.createElement("li");li.textContent=line;$("steps").append(li)}
+  $("action-info").textContent=plan.actions?"Approve this sequence in "+w.title+". Keep it visible.":"Review the settings. Rendering stays on this PC.";
+  $("inspect").hidden=true;$("execute").hidden=false;$("execute").textContent="Run plan";
+ }catch(e){$("action-info").textContent=e.message}finally{lockPilot(false)}
 };
 $("execute").onclick=async()=>{
- const key=planId;resetPlan();$("action-info").textContent="Acting on the approved window…";
+ if(!plan||working)return;
+ lockPilot(true);$("execute").hidden=true;
+ const info=$("action-info");
  try{
-  const result=await request("/api/computer",{step:"execute",id:key,approved:true});
-  $("action-info").textContent="Action delivered. "+result.after.join(" · ");
- }catch(e){$("action-info").textContent=e.message}
+  if(plan.actions){
+   while(!cancelled&&plan.next<plan.actions.length){
+    const action=plan.actions[plan.next];
+    if(action.review&&!plan.confirm){
+      info.textContent="Permission needed · "+action.description+" in "+action.title;
+      plan.confirm=true;$("execute").textContent="Approve this step";$("execute").hidden=false;$("halt").hidden=false;return;
+    }
+    info.textContent="Step "+(plan.next+1)+" of "+plan.actions.length+" · "+action.description;
+    const result=await request("/api/computer",{step:"execute",id:plan.id,next:plan.next,approved:true,confirm:!!plan.confirm});
+    if(result.pause)throw Error("Review this action again.");
+    $("steps").children[plan.next].className="done";
+    plan.next=result.next;plan.confirm=false;
+    if(cancelled)return;
+    info.textContent=result.done?"Sequence delivered. "+result.after.join(" · "):"Checking the next control…";
+    if(!result.done)await new Promise(r=>setTimeout(r,800));
+   }
+  }else{
+   info.textContent="Rendering locally…";renderController=new AbortController();
+   const audioVideo=kindPilot==="video"?await readFile($("clip").files[0]):undefined;
+   const r=await fetch("/api/studio",{method:"POST",signal:renderController.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({step:"render",id:plan.id,approved:true,audioVideo})});
+   const result=await r.json();if(!r.ok)throw Error(result.error);
+   info.textContent="Ready · Save your files before starting another task.";
+   for(const ext of result.scene?["mp4","blend"]:["mp4"]){
+    const a=document.createElement("a");a.href="/studio/"+result.id+"."+ext;a.download="Ally."+ext;a.textContent="Download ."+ext;$("results").append(a);
+   }
+  }
+  $("inspect").hidden=false;plan=null;
+ }catch(e){if(!cancelled)info.textContent=e.message;$("inspect").hidden=false;plan=null;}
+ finally{lockPilot(false);if(plan?.confirm)$("halt").hidden=false;}
 };
+const friendly = {"qwen3:8b":["Qwen 3 · 8B","Coding, debugging and technical questions"],"qwen3.5:4b":["Qwen 3.5 · 4B","Everyday questions with low memory use"],"nemotron-3-nano:4b":["Nemotron Nano · 4B","Quick chat, summaries and writing"],"qwen2.5-coder:7b":["Qwen Coder · 7B","Specialized code generation"],"deepseek-r1:7b":["DeepSeek R1 · 7B","Reasoning through complex questions"],"qwen3.5:9b":["Qwen 3.5 · 9B","Larger answers, higher memory use"]};
+function drawModel(){
+ const selector=$("composer-model"),auto=selector.value==="auto",mode=routeFor($("prompt").value.trim());
+ const model=auto?automatic(mode):selector.value;
+ const [name,desc]=friendly[model]||[model||"Local model","Installed on this PC"];
+ $("model-bar").textContent=(auto?"Auto · ":"")+name+"  ⌄";
+ $("model-bar").title=desc;
+ $("model-bar").disabled=selector.disabled;
+ $("active-purpose").textContent=name+" · "+desc;
+ $("level-info").textContent=["Light · Short replies","Balanced · Everyday work","Deep · Plan and review before coding"][Number(effort.value)];
+}
+$("model-bar").onclick=()=>{
+ const selector=$("composer-model");
+ $("model-choices").replaceChildren(...["auto",...installedModels.map(m=>m.name)].map(id=>{
+ const b=document.createElement("button");const [title,use]=id==="auto"?["Automatic","Choose a local model for each task"]:friendly[id]||[id,"Installed local model"];
+ b.innerHTML="<strong>"+html(title)+(selector.value===id?" ✓":"")+"</strong><small>"+html(use)+"</small>";
+ b.onclick=()=>{selector.value=id;selector.onchange();$("choice-dialog").close();};
+ return b;
+ }));
+ drawModel();$("choice-dialog").showModal();
+};
+$("close-choices").onclick=()=>$("choice-dialog").close();
+$("more-models").onclick=()=>{$("choice-dialog").close();$("models-open").click()};
+$("mic-devices").onclick=async()=>{
+ try{
+ const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audioinput"&&d.deviceId);
+ $("microphone").replaceChildren(new Option("Windows default",""),...devices.map((d,i)=>new Option(d.label||"Microphone "+(i+1),d.deviceId)));
+ $("microphone").value=localStorage.getItem("ally-device")||"";
+ }catch(e){$("mic-devices").textContent=e.message;}
+};
+$("microphone").onchange=()=>localStorage.setItem("ally-device",$("microphone").value);

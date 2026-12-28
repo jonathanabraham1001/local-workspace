@@ -1141,3 +1141,41 @@ select option{background:#282729;color:white}
 #computer{padding:22px;width:min(440px,92vw)}#computer p{margin:12px 0;line-height:1.5}#windows,#app-task{display:block;border:1px solid #555;background:#191919;color:white;border-radius:10px;width:100%;padding:10px;margin:10px 0}#app-task{height:90px}#computer-close{color:white;padding:8px}
 
 #model-select{display:none}#composer-model{max-width:min(180px,36%);cursor:pointer;padding:6px 3px;border-radius:8px}#composer-model:hover{background:#444349}#composer-model option{color:white;background:#242427}#composer-status{max-width:100px;text-overflow:ellipsis;white-space:nowrap}#composer .composer-bottom{flex-wrap:wrap}
+
+.sidebar #computer-btn{width:36px;height:36px;justify-content:center;padding:0;color:#d4d4df;background:#333337;border-radius:50%}
+#computer-btn:hover{background:#434349;transform:scale(1.06)}
+#computer-btn svg{width:20px;height:20px}
+.identity{display:flex;align-items:center;gap:6px;border-top:1px solid #ffffff0d;padding:7px 3px}
+.identity #profile-btn{flex:1;border:0;min-width:0;border-radius:9px}
+#computer,#choice-dialog{padding:22px;border-radius:20px;background:#242427;width:min(460px,94vw);max-height:88vh;overflow:auto}
+.pilot-head,#pilot-modes{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.pilot-head{font-size:18px;margin-bottom:16px}
+.pilot-head button{font-size:22px;color:#babac1;padding:0 6px}
+#pilot-modes{padding:4px;border-radius:12px;background:#18181a}
+#pilot-modes button{padding:9px 5px;color:#aaa;border-radius:9px;flex:1;white-space:nowrap;font-size:12px}
+#pilot-modes .chosen{background:#39393e;color:white}
+#pilot-help,#action-info,#choice-dialog p,#draft p{font-size:13px;color:#c4c4cc;line-height:1.55}
+#steps{padding-left:24px;line-height:1.9;font-size:14px;overflow-wrap:anywhere}
+.done{color:#85dbad}
+.done:after{content:" ✓"}
+#results a{display:inline-block;color:#82baff;margin:8px}
+#halt{color:#ff9a99;padding:9px}
+#composer-model,.topbar #models-open{display:none}
+#composer #model-bar{font-size:12px;color:#d9dbe2;white-space:nowrap;padding:6px 8px;border-radius:9px;max-width:210px;overflow:hidden;display:block;text-overflow:ellipsis}
+#model-choices button{display:grid;width:100%;gap:4px;text-align:left;color:white;border-radius:11px;padding:10px}
+#model-choices button:hover,#more-models:hover{background:#ffffff0b}
+#model-choices small,#level-info{font-size:12px;color:#adadb6}
+#choice-dialog .effort{display:flex;flex-direction:column;align-items:stretch;background:#303036;padding:16px;border-radius:14px;margin:12px 0}
+#choice-dialog #effort{width:100%;height:18px;margin:5px 0;background:radial-gradient(circle,#ffffff88 1px,transparent 1.5px) center/16px 16px,linear-gradient(90deg,#168dff var(--fill),#55555b var(--fill))}
+#choice-dialog #effort::-webkit-slider-thumb{width:24px;height:24px}
+#more-models,#mic-devices{padding:9px;color:#96bdff}
+#microphone{width:100%;padding:9px;background:#19191b;color:#ddd;border-radius:9px}
+#composer textarea{min-height:54px;height:58px;max-height:210px}
+#composer{padding:8px 11px}
+#composer .composer-bottom{gap:4px}
+#voice-strip:not([hidden]){margin-bottom:5px}
+#profile-btn small{font-size:11px}
+#profile-btn .initial{background:#048c77}
+#draft p{margin-top:6px}
+
+#composer #model-bar{background:#ffffff0d;display:flex;align-items:center;font-weight:500;color:#f1f1f4}#composer #model-bar:before{content:"ϟ";color:#76b7ff;font-weight:800}#composer #model-bar:hover{background:#ffffff18}.identity #computer-btn{color:#e6edff;background:linear-gradient(145deg,#394c71,#252b39)}#pilot-modes .chosen{color:#fff;background:#3d4350}#computer .primary,#choice-dialog .primary{background:#2874db;color:white}#computer .primary:hover{background:#3686fb}#computer .primary:disabled{opacity:.55}

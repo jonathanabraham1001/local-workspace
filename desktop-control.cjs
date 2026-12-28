@@ -17,14 +17,14 @@ function invoke(args, input) {
 function snapshot() {
   const windows = invoke(["list-windows", "--app", target.app]);
   const matches = windows.filter(window => window.title === target.title && window.visible && !window.minimized);
-  if (matches.length !== 1) throw Error("Expected exactly one approved visible window.");
+  if (matches.length !== 1 || (target.instance && target.instance!==matches[0].process_instance) || (target.windowId != null && matches[0].id !== target.windowId)) throw Error("Expected exactly one approved visible window.");
   const state = invoke(["snapshot", "--window-id", matches[0].id, "--include-bounds"]);
   if (state.window.id !== matches[0].id || state.window.title !== target.title) throw Error("Approved window changed.");
   return state;
 }
 function flatten(node) { return [node, ...(node.children || []).flatMap(flatten)]; }
 function controlFrom(state) {
-  const matched = flatten(state.tree).filter(node => operation === "click" ?
+  const matched = flatten(state.tree).filter(node=>!node.is_password).filter(node => operation === "click" ?
     node.role === "button" && node.name === target.button && node.bounds :
     node.name === target.field && node.ref_id && node.available_actions?.some(action => action === "TypeText" || action === "SetValue"));
   if (matched.length !== 1) throw Error("Expected exactly one approved control.");
@@ -32,7 +32,7 @@ function controlFrom(state) {
 }
 function observe() {
   const state = snapshot();
-  const control = controlFrom(state);
+  const control = target.windowId != null ? {name:target.button || target.field} : controlFrom(state);
   return { window: state.window.title, control: control.name, visibleText: flatten(state.tree).filter(node => node.role === "statictext" && node.name).map(node => node.name) };
 }
 function claimAction() {
@@ -43,9 +43,10 @@ function claimAction() {
 }
 const action = process.argv[2];
 if(action==="controls"){
-  const all=flatten(snapshot().tree).filter(n=>n.name && n.name.length<=140 && !/password|secret|token|api key|credit card|passcode/i.test(n.name) && !n.is_password);
+  const current=snapshot();
+  const all=flatten(current.tree).filter(n=>n.name && n.name.length<=140 && !/password|secret|token|api key|credit card|passcode/i.test(n.name) && !n.is_password);
   const controls=all.filter(n=>n.role==="button"&&n.bounds || n.ref_id&&n.available_actions?.some(a=>a==="TypeText"||a==="SetValue")).map(n=>({operation:n.role==="button"?"click":"type",name:n.name}));
-  console.log(JSON.stringify(controls.filter(c=>controls.filter(x=>x.operation===c.operation&&x.name===c.name).length===1)));
+  console.log(JSON.stringify({windowId:current.window.id,controls:controls.filter(c=>controls.filter(x=>x.operation===c.operation&&x.name===c.name).length===1).slice(0,80)}));
 } else if (action === "snapshot" || action === "verify") {
   console.log(JSON.stringify(observe(), null, 2));
 } else if (action === operation) {
@@ -56,13 +57,17 @@ if(action==="controls"){
   if (focused.window.id !== before.window.id) throw Error("Window changed before input.");
   const control = controlFrom(focused);
   claimAction();
-  if (operation === "click") {
+  if (operation === "click" && target.windowId != null) {
+    if(!control.ref_id)throw Error("No stable accessibility reference.");
+    const result=invoke(["click",control.ref_id]);
+    console.log(JSON.stringify({delivery:result,after:observe()}));
+  } else if (operation === "click") {
     const { x, y, width, height } = control.bounds;
     const point = Math.round(x + width / 2) + "," + Math.round(y + height / 2);
     const result = invoke(["--headed", "mouse-click", "--xy", point]);
     console.log(JSON.stringify({ delivery: result, after: observe() }, null, 2));
   } else {
-    const result = invoke(["--headed", "type", control.ref_id, "--stdin"], target.text);
+    const result = invoke([...(target.windowId==null?["--headed"]:[]), "type", control.ref_id, "--stdin"], target.text);
     console.log(JSON.stringify({ delivery: result.disposition || { action: "type" }, after: observe() }, null, 2));
   }
 } else {
