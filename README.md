@@ -1,6 +1,8 @@
 # Code Ally
 
-**[Download Code Ally for Windows (ZIP)](https://github.com/frequently-svg/local-workspace/releases/latest/download/Code-Ally-Windows.zip)** · [Releases and checksums](https://github.com/frequently-svg/local-workspace/releases)
+**[Install Code Ally for Windows](https://github.com/frequently-svg/local-workspace/releases/latest/download/Code-Ally-Setup.exe)** · **[Download ZIP](https://github.com/frequently-svg/local-workspace/releases/latest/download/Code-Ally-Windows.zip)** · [Releases and checksums](https://github.com/frequently-svg/local-workspace/releases)
+
+Download **Code-Ally-Setup.exe**, open it and read the prompts. This unsigned Windows installer extracts its bundled source, asks before installing dependencies and creates a desktop shortcut. Windows may warn about an unknown publisher. Check the release SHA-256 before running. For the source ZIP instead, follow these steps.
 
 1. Download the ZIP and choose **Extract All** in File Explorer.
 2. Double-click **Install Code Ally.cmd** and type **YES**. Keep the setup window open while it downloads the tools and model.
@@ -9,6 +11,14 @@
 Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space and an internet connection for setup. Windows may request approval for missing prerequisites. The setup script is unsigned and available for inspection in [Install.ps1](Install.ps1). Your projects and chats stay on your PC. To retry setup, run the same installer again.
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
+
+## New in 0.7
+
+- **Ask Ally** has a model picker beside the microphone. Auto uses Qwen3 8B for coding and technical questions and prefers NVIDIA Nemotron 3 Nano 4B for quick chat when installed, with Qwen3.5 4B and the available local model as fallbacks. Deep chat favors Qwen3 8B. These are routing rules, not a universal accuracy ranking. General chat has no file tools. Choose a project to edit files. Manual choices persist in this app profile. [NVIDIA model and license](https://ollama.com/library/nemotron-3-nano:4b).
+- **Computer use** lists Windows apps on request. Choose a visible window and describe one action. Ally checks accessible control names locally and shows a proposed button click or literal text entry. Review before approving. One approval lasts 60 seconds. Keep the app unobscured, stay out of sensitive windows and never supply secrets. Some custom controls are inaccessible. No cloud account is required.
+- **Offline website copies** work from a prompt such as “Clone https://example.org/”. Confirm the public HTTPS address in Ally. An isolated Firefox session renders the page, collects same-site portfolio and writing routes (up to 50 pages) and writes a new private project. This is a browser-based capture with local interaction helpers, not a generated backend or an independent reconstruction by a language model. Original scripts, forms, external links and account flows are excluded. Dynamic layouts, animations and sites with third-party resources may differ. Only use pages you have permission to copy.
+- Left-click a project or chat to select it and reveal its menu. Right-click or use the three dots for the same options. Delete moves the item to Trash.
+- To build the Windows installer from a clean checkout with Git and .NET Framework, run **.\\Build-Windows.ps1 -OutDir C:\\Temp\\AllyBuild**. The build runs the installer's --check mode.
 
 ## New in 0.6
 
@@ -23,7 +33,7 @@ A Windows coding workspace with saved chats, scoped Git repository editing, loca
 Find projects and recent chats on the left. Use the middle pane for conversation, changes, tests and tools. Switch between Open file and Live preview on the right. Press **Enter** to send or **Shift+Enter** for a new line.
 
 - Choose **Chat** for quick questions without repository tools. Short standalone greetings in Code mode also go straight to Ollama. Use **Code** for project work.
-- Choose a local model in the top bar. **Models** offers optional downloads with explicit approval and a preload switch to reduce cold starts. Preloading reserves memory. Larger models may use CPU as well as GPU. Actual speed depends on hardware, context and model. Installed models need compatible chat and tool support for coding.
+- Choose a local model beside the microphone. **Models** offers optional downloads with explicit approval and a preload switch to reduce cold starts. Preloading reserves memory. Larger models may use CPU as well as GPU. Actual speed depends on hardware, context and model. Installed models need compatible chat and tool support for coding.
 - Drag the effort slider. Light, Balanced and Deep change answer budgets and instructions. Deep requests thinking for supported Qwen chat models. Coding uses OpenCode instructions and configured output limits. The settings persist in this app profile.
 - For a fictional portfolio, choose **Portfolio** in a new web project. Describe the person, roles, projects, and preferences. Local Qwen generates structured content and selects the background and accent. A reusable template turns it into a responsive page with expandable case studies, writing and embedded Lilita One and Outfit fonts. Font licenses are included in fonts/ and the exported HTML. The Changes panel abbreviates embedded font data. Use the expand button in Live preview to check the wider layout.
 - For a fresh generated project, select **Build page** and describe the site, its content, layout, responsive behavior and interactions. Provide a written brief, as this mode does not fetch URLs. It asks Ollama for a self-contained index.html, validates basic structure and quoted fragment targets, checks for script errors and layout problems in isolated Firefox at 375px and 1280px, retries one invalid draft, then writes only over the unchanged starter and runs its tests. Review the diff and preview before continuing in Code. Generated scripts are untrusted. Keep them in the sandboxed preview. Passing structure tests does not guarantee visual quality or correct interactions.

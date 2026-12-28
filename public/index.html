@@ -9,13 +9,13 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><button id="sidebar-toggle"></button><span class="logo" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none"><path d="M3.5 5.5 9.5 12l-6 6.5M12 18.5h8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>Code Ally</strong><span class="version">v0.6</span></div>
+    <div class="brand"><button id="sidebar-toggle"></button><span class="logo" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none"><path d="M3.5 5.5 9.5 12l-6 6.5M12 18.5h8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>Code Ally</strong><span class="version">v0.7</span></div>
     <div class="model"><span class="status-dot" id="status-dot"></span><span id="model-status">Checking local model</span><span class="model-divider"></span><label class="sr-only" for="model-select">Local model</label><select id="model-select" aria-label="Local model"><option value="qwen3:8b">qwen3:8b</option></select><label class="effort"><span id="effort-label">Balanced</span><input type="range" id="effort" min="0" max="2" step="1" value="1" aria-label="Model effort"></label><button id="models-open" type="button" title="Model settings">⚡ Models</button>
-<dialog id="models-dialog"><h2>Local models</h2>
+<dialog id="models-dialog"><h2>Local models</h2><p>Use Auto beside the microphone for quick chat or coding. Select a model there to override it.</p>
 <div id="recommendations"></div><p id="model-details"></p><label><input type="checkbox" id="preload"> Preload on launch · uses GPU memory for up to 20 minutes after use</label><p id="warm-status" role="status"></p>
 <p><b>Light</b> · Short answers and smaller output limits.<br><b>Balanced</b> · Everyday chat and coding.<br><b>Deep</b> · Code runs a planner and a reviewer before OpenCode edits and tests. Enables thinking in supported Qwen chats. May take longer.</p>
 <p>These are sequential passes with the selected local model. Build page reserves extra space for HTML. These presets do not retrain the model.</p>
-<label>Download from Ollama <select id="download-model"><option>qwen3.5:4b</option><option>qwen3:8b</option><option>qwen3.5:9b</option><option>deepseek-r1:7b</option><option>qwen2.5-coder:7b</option></select></label>
+<label>Download from Ollama <select id="download-model"><option>qwen3.5:4b</option><option>qwen3:8b</option><option>qwen3.5:9b</option><option>nemotron-3-nano:4b</option><option>deepseek-r1:7b</option><option>qwen2.5-coder:7b</option></select></label>
 <p id="download-info"></p><button id="download-approve">Approve download</button> <button id="models-close">Close</button>
 <p id="download-state" role="status"></p></dialog><span class="token-badge" id="token-summary" title="Actual tokens reported by the selected inference engine">Tokens —</span></div>
   </header>
@@ -23,7 +23,7 @@
     <aside class="sidebar" aria-label="Projects and saved chats">
       <button id="start-chat">New chat</button>
       <button id="general-chat">General chat</button>
-      <button id="open-repo">Open repository</button>
+      <button id="computer-btn">Computer use</button><button id="open-repo">Open repository</button>
       <input id="search" type="search" placeholder="Search projects and chats" aria-label="Search">
       <div id="library">
         <div id="pins"></div>
@@ -35,7 +35,7 @@
       <button id="trash-open">Trash</button>
       <button id="profile-btn">Profile &amp; usage</button>
     </aside>
-    <section class="conversation" aria-label="OpenCode conversation">
+    <section class="conversation" aria-label="Ally conversation">
       <div class="conversation-head">
         <div class="conversation-title"><span class="agent-icon" aria-hidden="true">✳</span><div><h1 id="chat-title">New chat</h1><div id="project-name" class="subtle">Select a project</div></div></div>
         <div class="thread-actions"><button id="pin-chat">Pin</button><button id="share-chat">Share</button><button class="agent-pill" id="edit-source">Edit code</button></div>
@@ -48,9 +48,9 @@
       <div id="content" class="content" tabindex="0" aria-live="polite"></div>
       <div class="composer-wrap">
         <form id="composer">
-          <label for="prompt" class="sr-only">Message OpenCode</label>
-          <div id="pending-attachments" class="pending-attachments"></div><input id="attachment-input" type="file" multiple accept=".txt,.md,.csv,.json,.xml,.html,.css,.js,.ts,.py,.pdf,.docx,.rs,.go,.java,.cs,.yml,.yaml,.toml,.sql,.ps1" hidden><textarea id="prompt" title="Enter to send · Shift+Enter for a new line" placeholder="Ask OpenCode to change this project…" rows="3" maxlength="6000"></textarea>
-          <div id="voice-strip" hidden><button type="button" id="cancel-voice" aria-label="Cancel dictation">×</button><canvas id="wave" width="564" height="44" aria-label="Microphone level"></canvas><span id="mic-state">Listening</span></div><div class="composer-bottom"><button type="button" id="attach-file" class="attach-button" title="Attach local files or documents" aria-label="Attach local files">＋ Attach</button><label class="sr-only" for="run-mode">Tool mode</label><select id="run-mode" aria-label="Tool mode"><option value="code">Code</option><option value="portfolio">Portfolio</option><option value="site">Build page</option><option value="chat">Chat</option><option value="browser">Browser MCP</option><option value="desktop">Desktop</option></select><span id="composer-status" class="subtle"></span><button type="button" id="stop" class="result-chip fail" hidden>Stop</button><button type="button" id="improve"></button><button type="button" id="voice"></button><button type="submit" id="send" class="send-button" aria-label="Send message">Send <span>↵</span></button></div>
+          <label for="prompt" class="sr-only">Ask Ally</label>
+          <div id="pending-attachments" class="pending-attachments"></div><input id="attachment-input" type="file" multiple accept=".txt,.md,.csv,.json,.xml,.html,.css,.js,.ts,.py,.pdf,.docx,.rs,.go,.java,.cs,.yml,.yaml,.toml,.sql,.ps1" hidden><textarea id="prompt" title="Enter to send · Shift+Enter for a new line" placeholder="Ask Ally…" rows="3" maxlength="6000"></textarea>
+          <div id="voice-strip" hidden><button type="button" id="cancel-voice" aria-label="Cancel dictation">×</button><canvas id="wave" width="564" height="44" aria-label="Microphone level"></canvas><span id="mic-state">Listening</span></div><div class="composer-bottom"><button type="button" id="attach-file" class="attach-button" title="Attach local files or documents" aria-label="Attach local files">＋ Attach</button><label class="sr-only" for="run-mode">Tool mode</label><select id="run-mode" aria-label="Tool mode"><option value="code">Code</option><option value="portfolio">Portfolio</option><option value="site">Build page</option><option value="chat">Chat</option><option value="browser">Browser MCP</option><option value="desktop">Desktop</option></select><select aria-label="Model for this message" id="composer-model"></select><span id="composer-status" class="subtle"></span><button type="button" id="stop" class="result-chip fail" hidden>Stop</button><button type="button" id="improve"></button><button type="button" id="voice"></button><button type="submit" id="send" class="send-button" aria-label="Send message">Send <span>↵</span></button></div>
         </form>
         <p class="composer-note">Project changes and tests run locally. Accounts, secrets and deployments require approval.</p>
       </div>
@@ -79,7 +79,10 @@
     </form>
   </dialog>
   <dialog id="file-dialog"><h2 id="file-label"></h2><p>Organize this list without changing paths or deleting source files.</p><div id="file-actions"></div><button id="file-done">Done</button></dialog><dialog id="editor"><form id="edit-form"><h2>Source editor</h2><div class="source-row"><select id="source-file" class="tool-select"></select><button type="button" id="file-menu-btn" aria-label="File options">•••</button></div><textarea id="source-text" spellcheck="false" aria-label="Source code"></textarea><p id="edit-status"></p><div class="dialog-actions"><button type="button" id="close-editor" class="secondary">Close</button><button class="primary">Save file</button></div></form></dialog>
-  <dialog id="profile"><h2>Local profile</h2><label>Display name<input id="nickname" maxlength="40"></label><div id="usage"></div><button class="primary" id="profile-done">Done</button></dialog>
+  <dialog id="computer"><h2>Computer use</h2><p>Choose one visible Windows app. Only its button and field names go to the local model. Keep accounts, payments and passwords out of this tool.</p>
+<select id="windows" aria-label="Windows application"></select>
+<textarea id="app-task" placeholder="Click the Save draft button" maxlength="500"></textarea>
+<p id="action-info" role="status"></p><div class="dialog-actions"><button id="computer-close">Close</button><button id="inspect" class="primary">Inspect &amp; suggest</button><button id="execute" hidden class="primary">Approve once</button></div></dialog><dialog id="copy-dialog"><h2>Build a private offline copy?</h2><p id="copy-address"></p><p>Ally will open this public page in isolated Firefox and read up to 50 same-site portfolio pages. No personal profile or project files are sent. Only copy sites you have permission to use.</p><div class="dialog-actions"><button id="cancel-copy">Cancel</button><button class="primary" id="approve-copy">Build local copy</button></div></dialog><dialog id="profile"><h2>Local profile</h2><label>Display name<input id="nickname" maxlength="40"></label><div id="usage"></div><button class="primary" id="profile-done">Done</button></dialog>
   <div id="row-menu" popover="auto"></div>
 <dialog id="manage"><h2 id="manage-title"></h2><p id="manage-hint"></p><input id="rename-input" maxlength="80" aria-label="Name"><div class="dialog-actions"><button id="manage-cancel">Cancel</button><button id="manage-save" class="primary">Save</button></div></dialog>
 <dialog id="trash-dialog"><h2>Trash</h2><p>Restore a project to recover its conversations. Files stay on disk.</p><div id="trash-items"></div><button id="trash-close">Done</button></dialog>

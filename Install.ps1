@@ -22,7 +22,7 @@ foreach($item in @(@('node.exe','OpenJS.NodeJS.LTS'),@('git.exe','Git.Git'),@('p
   }
 }
 New-Item -ItemType Directory -Force -Path $dest,$tools,(Join-Path $dest 'state') | Out-Null
-foreach($file in 'Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
+foreach($file in 'site-copy.cjs','offline.js','CodeAlly.ico','Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
 }
 foreach($dir in 'public','template','fonts'){
@@ -41,9 +41,11 @@ if(!$CheckOnly){
   RunStep node.exe @((Join-Path $tools 'node_modules\playwright\cli.js'),'install','firefox')
   RunStep python.exe @('-m','pip','install','--target',(Join-Path $dest 'state\python-deps'),'pypdf')
   if ((Read-Host 'Install offline English Whisper voice models and CLI (about 650 MB)? Type YES or press Enter to skip') -eq 'YES') { & (Join-Path $dest 'Install-Voice.ps1') }
+  $env:OLLAMA_VULKAN='1'
   $env:OLLAMA_NO_CLOUD='1'
   if(!(Get-Process ollama -ErrorAction SilentlyContinue)){Start-Process ollama.exe -ArgumentList serve -WindowStyle Hidden; Start-Sleep 4}
   if(!(ollama.exe list | Select-String '^qwen3:8b\s')){RunStep ollama.exe @('pull','qwen3:8b')}
+  if(!(ollama.exe list | Select-String '^nemotron-3-nano:4b\s') -and (Read-Host 'Optional NVIDIA Nemotron 3 Nano 4B for quick chats under the NVIDIA Open Model License (about 3 GB). Type YES or press Enter to skip') -eq 'YES'){RunStep ollama.exe @('pull','nemotron-3-nano:4b')}
 }
 $folder=if($CheckOnly){$base}else{[Environment]::GetFolderPath('DesktopDirectory')}
 $link=Join-Path $folder 'Code Ally.lnk'
@@ -52,7 +54,7 @@ $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $shortcut.TargetPath="$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 $shortcut.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $dest 'Start-Workspace.ps1')+'"'
 $shortcut.WorkingDirectory=$dest
-$shortcut.IconLocation="$env:WINDIR\System32\shell32.dll,13"
+$shortcut.IconLocation=(Join-Path $dest 'CodeAlly.ico')
 $shortcut.Save()
 Write-Host "Shortcut: $link"
 if(!$CheckOnly){Set-Content (Join-Path $base 'installed.flag') 'installed'; Start-Process -FilePath $link -WindowStyle Normal}

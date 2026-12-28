@@ -144,13 +144,13 @@ function tokenView(run) {
 }
 function conversationView(current) {
   if (generalChat() && !current?.runs.length) return '<div class="empty-state"><span class="agent-icon">✳</span><h2>What’s on your mind?</h2><p>Talk directly to your local model, work through ideas, or attach a document to discuss.</p></div>';
-  if (!current?.runs.length) return '<div class="empty-state"><span class="agent-icon">✳</span><h2>What should we build?</h2><p>Ask OpenCode to update the page, inspect its code or run the local tests.</p><button class="starter" id="use-demo-prompt"><span class="starter-icon">⌘</span><span><strong>Try a page update</strong><small>Change the headline, button and accent, then run the tests.</small></span><span class="starter-arrow">↗</span></button></div>';
+  if (!current?.runs.length) return '<div class="empty-state"><span class="agent-icon">✳</span><h2>What should we build?</h2><p>Ask Ally to update the page, inspect its code or run the local tests.</p><button class="starter" id="use-demo-prompt"><span class="starter-icon">⌘</span><span><strong>Try a page update</strong><small>Change the headline, button and accent, then run the tests.</small></span><span class="starter-arrow">↗</span></button></div>';
   return current.runs.map(run => {
     const assistant = run.builder && run.status === "running" ? '<p class="assistant-text">Writing index.html · ' + run.assistant.length.toLocaleString() + ' characters…</p>' : run.assistant ? '<div class="assistant-text">' + messageHTML(run.question ? run.assistant.replace(/\x60{3}(?:workspace-question|json)[\s\S]*?\x60{3}/gi, "") : run.assistant) + '</div>' :
       run.status === "running" ? '<p class="assistant-text subtle">Working through the request…</p>' : '<p class="assistant-text">The local run has ended. See agent activity below.</p>';
     return '<article class="turn"><div class="user-message">' + html(run.prompt) + attachmentView(run) +
       '</div><div class="assistant-message"><span class="avatar" aria-hidden="true">✳</span><div class="assistant-body"><div class="assistant-head">' +
-      (run.mode === "chat" ? "Local assistant" : run.portfolio ? "Portfolio studio" : run.builder ? "Page builder" : "OpenCode") + ' <span class="subtle">' + html(run.model || "qwen3:8b") + (run.effort != null ? " · " + ["Light","Balanced","Deep"][run.effort] : "") + '</span></div>' +
+      (run.mode === "chat" ? "Local assistant" : run.copy ? "Site builder" : run.portfolio ? "Portfolio studio" : run.builder ? "Page builder" : "OpenCode") + ' <span class="subtle">' + html(run.model || "qwen3:8b") + (run.effort != null ? " · " + ["Light","Balanced","Deep"][run.effort] : "") + '</span></div>' +
       activityView(run) + (run.error ? '<p class="assistant-text error">' + html(run.error) + '</p>' : "") +
       assistant + questionView(run) + tokenView(run) + resultView(run) + '</div></div></article>';
   }).join("");
@@ -257,6 +257,7 @@ function render() {
     else if (selectedTab !== "conversation") content.scrollTop = 0;
     renderPreview();
   }
+  updatePicker();
   const running = Boolean(data.activeRun);
   $("run-mode").querySelector("[value=site]").hidden = currentProject?.kind !== "generated" || !!currentProject.revision;
   $("run-mode").querySelector("[value=portfolio]").hidden = currentProject?.kind !== "generated" || !!currentProject.revision;
@@ -304,11 +305,15 @@ async function sendMessage(event) {
   event.preventDefault();
   const prompt = $("prompt").value.trim();
   if (recording || !prompt || !chat() || busy || data.activeRun) return;
+  const link=prompt.match(/https:\/\/[^\s<>"']+/i)?.[0].replace(/[.,!?)]*$/,"");
+  if(link && !pendingAttachments.length && /\b(clone|copy|recreate|replicate)\b/i.test(prompt) && ["chat","code","site","portfolio"].includes(selectedMode)){
+    $("copy-address").textContent=link;$("copy-dialog").showModal();return;
+  }
   busy = true;
   notice = "";
   render();
   try {
-    await request("/api/run", { chatId: selectedChat, effort: Number($("effort").value), prompt, mode: selectedMode === "code" && !pendingAttachments.length && /^(hi|hello|hey|thanks|thank you|how are you)[ !?.]*$/i.test(prompt) ? "chat" : selectedMode, target: selectedMode === "desktop" ? desktopTarget : selectedMode === "browser" ? browserTarget : null, model: selectedModel, attachments: pendingAttachments.map(item => item.id) });
+    await request("/api/run", { chatId: selectedChat, effort: Number($("effort").value), prompt, mode:routeFor(prompt), target: selectedMode === "desktop" ? desktopTarget : selectedMode === "browser" ? browserTarget : null, model:$("composer-model").value==="auto"?automatic(routeFor(prompt)):selectedModel, attachments: pendingAttachments.map(item => item.id) });
     pendingAttachments = []; renderAttachments();
     $("prompt").value = "";
     selectedTab = "conversation";
@@ -328,7 +333,7 @@ const paths = {
   attach:"M12 5v14 M5 12h14",send:"M12 20V4 M5 11l7-7 7 7"
 };
 function icon(key){return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[key]+'"/></svg>';}
-for(const [id,key] of Object.entries({"start-chat":"pen","general-chat":"chat","open-repo":"open","trash-open":"trash"})) $(id).insertAdjacentHTML("afterbegin",icon(key));
+for(const [id,key] of Object.entries({"computer-btn":"panel","start-chat":"pen","general-chat":"chat","open-repo":"open","trash-open":"trash"})) $(id).insertAdjacentHTML("afterbegin",icon(key));
 for(const [id,key,title] of [["sidebar-toggle","panel","Toggle sidebar"],["improve","wand","Improve prompt"],["voice","mic","Dictate"],["attach-file","attach","Attach files"],["send","send","Send"]]){
   $(id).innerHTML=icon(key);$(id).title=title;$(id).setAttribute("aria-label",title);
 }
@@ -356,10 +361,12 @@ $("library").onclick=e=>{
     return;
   }
   if(d.new){expanded.add(d.new);remember();select(d.new);$("new-chat").click();return;}
+  const key=d.project||d.chat;
   if(d.project){
     if(expanded.has(d.project)) expanded.delete(d.project); else expanded.add(d.project);
     remember();select(d.project);
   } else if(d.chat){ const item=data.chats.find(c=>c.id===d.chat);$("search").value="";select(item.projectId,item.id); }
+  if(key && e.detail===1) $("library").querySelector('[data-id="'+CSS.escape(key)+'"]')?.click();
 };
 function shareItems(items,title) {
   $("share").querySelector("h2").textContent="Share "+title;
@@ -406,7 +413,7 @@ $("improve").onclick=async()=>{
   busy=true;notice="Improving locally…";render();
   const current=selectedChat;
   try {
-    const {draft}=await request("/api/improve",{prompt,model:selectedModel});
+    const {draft}=await request("/api/improve",{prompt,model:$("composer-model").value==="auto"?automatic(routeFor(prompt)):selectedModel});
     notice="";if(current!==selectedChat)return;
     $("suggestion").value=draft;$("draft").showModal();
   } catch(e){notice=e.message;}
@@ -536,6 +543,7 @@ $("general-chat").addEventListener("click", () => {
   render();
 });
 $("model-select").addEventListener("change", () => {
+  localStorage.setItem("ally-auto","off");
   selectedModel = $("model-select").value;
   localStorage.setItem("workspace-model", selectedModel);
   warmSelected();
@@ -825,6 +833,7 @@ effort.oninput = () => {
   effort.setAttribute("aria-valuetext", levels[effort.value]);
   effort.style.setProperty("--fill", (50 * effort.value) + "%");
   localStorage.setItem("ally-effort", effort.value);
+  if(data) updatePicker();
 };
 effort.oninput();
 const download = $("download-model");
@@ -833,8 +842,9 @@ function describeModel() {
   const installed = installedModels.some(m => m.name === download.value);
   $("recommendations").replaceChildren(...[
     ["qwen3:8b","1 · Recommended for coding","Verified locally"],
-    ["qwen3.5:4b","2 · Quick chat","Lower memory use"],
+    ["qwen3.5:4b","Chat fallback","Lower memory use"],
     ["qwen2.5-coder:7b","Code specialist","Unbenchmarked"],
+    ["nemotron-3-nano:4b","NVIDIA · Auto chat","Open weights"],
     ["deepseek-r1:7b","Reasoning","Unbenchmarked"],
     ["qwen3.5:9b","Larger model","May use CPU"]
   ].map(([id,label,hint])=>{
@@ -845,9 +855,9 @@ function describeModel() {
     b.onclick=()=>{if(available){$("model-select").value=id;$("model-select").dispatchEvent(new Event("change"));$("models-dialog").close();}else{download.value=id;describeModel();$("download-approve").focus();}};
     return b;
   }));
-  $("model-details").textContent = "Selected · " + selectedModel + " · " + levels[effort.value] + ". Choose any installed local Ollama model in the top bar.";
-  $("download-info").textContent = installed ? "Already installed. Select it in the top bar." :
-    ({ "qwen3.5:4b": "Compact · about 3.3 GB", "qwen3:8b": "Default · about 5.2 GB", "qwen3.5:9b": "Larger · may spill to CPU with 8 GB VRAM", "deepseek-r1:7b":"Reasoning · about 4.7 GB · try Chat first", "qwen2.5-coder:7b":"Coding · about 4.7 GB" })[download.value] + ". Downloads public weights over the internet. No project data is sent.";
+  $("model-details").textContent = "Selected · " + ($("composer-model").value==="auto"?"Auto · "+automatic(routeFor($("prompt").value)):selectedModel) + " · " + levels[effort.value] + ". Choose any installed local Ollama model beside the microphone.";
+  $("download-info").textContent = installed ? "Already installed. Select it beside the microphone." :
+    ({ "qwen3.5:4b": "Compact · about 3.3 GB", "qwen3:8b": "Default · about 5.2 GB", "qwen3.5:9b": "Larger · may spill to CPU with 8 GB VRAM", "nemotron-3-nano:4b":"NVIDIA Open Model License · 4B", "deepseek-r1:7b":"Reasoning · about 4.7 GB · try Chat first", "qwen2.5-coder:7b":"Coding · about 4.7 GB" })[download.value] + ". Downloads public weights over the internet. No project data is sent.";
   $("download-approve").disabled = installed || pulling;
 }
 download.onchange = describeModel;
@@ -861,7 +871,7 @@ $("download-approve").onclick = async () => {
   try {
     await request("/api/pull", { model:download.value, approved:true });
     await refreshHealth();
-    $("download-state").textContent = download.value + " installed. Select it in the top bar.";
+    $("download-state").textContent = download.value + " installed. Select it beside the microphone.";
   } catch (e) { $("download-state").textContent = e.message; }
   finally { pulling = false; download.disabled = false; describeModel(); }
 };
@@ -870,7 +880,7 @@ const preload = $("preload");
 preload.checked = localStorage.getItem("ally-preload") === "yes";
 async function warmSelected() {
   if (!preload.checked || data?.activeRun) return;
-  const name = selectedModel;
+  const name = localStorage.getItem("ally-auto")==="off"?selectedModel:automatic(selectedMode);
   $("warm-status").textContent = "Loading " + name + "…";
   try {
     await request("/api/warm", {model:name});
@@ -939,3 +949,83 @@ $("file-menu-btn").onclick=()=>{
   $("file-dialog").showModal();
 };
 $("file-done").onclick=()=>$("file-dialog").close();
+
+function routeFor(prompt){
+  if (selectedMode==="code" && !pendingAttachments.length &&
+      /^(hi|hello|hey|thanks|thank you|how are you|what is|what are|who is|tell me about|explain|summarize|translate|write a poem)\b/i.test(prompt) &&
+      !/\b(repo|code|error|bug|test|tests|files?|debug|build|project|implement|app|change|edit|fix|function|website|page)\b/i.test(prompt)) return "chat";
+  return selectedMode;
+}
+function automatic(mode){
+  const technical=/\b(coding|code|programming|debug|refactor|javascript|typescript|python|css|html|sql|react|powershell|repository|compiler|api|function|algorithm|git|unit tests?)\b/i.test($("prompt").value);
+  const preferred = mode==="chat" && !technical && $("effort").value!=="2" ? (installedModels.some(m=>m.name==="nemotron-3-nano:4b")?"nemotron-3-nano:4b":"qwen3.5:4b") : "qwen3:8b";
+  return installedModels.some(m=>m.name===preferred)?preferred:selectedModel;
+}
+function updatePicker(){
+  const selector=$("composer-model");
+  const current=localStorage.getItem("ally-auto")!=="off"?"auto":selectedModel;
+  const options=["auto",...installedModels.map(m=>m.name)];
+  if(selector.dataset.values!==JSON.stringify(options)){
+    selector.replaceChildren(...options.map(v=>new Option(v,v)));
+    selector.dataset.values=JSON.stringify(options);
+  }
+  selector.options[0].textContent="Auto · "+automatic(routeFor($("prompt").value.trim()));
+  selector.value=current;
+  selector.disabled=!!data?.activeRun;
+}
+$("composer-model").onchange=()=>{
+  const v=$("composer-model").value;
+  localStorage.setItem("ally-auto",v==="auto"?"on":"off");
+  if(v!=="auto"){$("model-select").value=v;$("model-select").dispatchEvent(new Event("change"));}
+  updatePicker();
+};
+$("library").addEventListener("contextmenu",e=>{
+  const entry=e.target.closest(".entry");if(!entry)return;
+  e.preventDefault();entry.querySelector(".more").click();
+});
+$("approve-copy").onclick=async()=>{
+ const url=$("copy-address").textContent,prompt=$("prompt").value;
+ $("copy-dialog").close();busy=true;
+ try{
+   const r=await request("/api/site-copy",{url,prompt,approved:true});
+   $("prompt").value="";selectedProject=r.projectId;selectedChat=r.chatId;selectedMode="code";selectedTab="conversation";
+   pendingAttachments=[];renderAttachments();await refreshData();showFiles(false);
+ }catch(e){notice=e.message;}finally{busy=false;render()}
+};
+$("cancel-copy").onclick=()=>$("copy-dialog").close();
+
+let windows=[],planId;
+function resetPlan(){
+  planId=null;$("execute").hidden=true;$("inspect").hidden=false;$("action-info").textContent="";
+}
+$("app-task").oninput=resetPlan;
+$("windows").onchange=resetPlan;
+$("computer-close").onclick=()=> $("computer").close();
+$("computer").onclose=resetPlan;
+$("computer-btn").onclick=async()=>{
+ resetPlan();$("computer").showModal();$("windows").replaceChildren();$("action-info").textContent="Finding open apps…";
+ try{
+  windows=(await request("/api/computer",{step:"list"})).windows;
+  $("windows").replaceChildren(new Option("Choose a window",""),...windows.map((w,i)=>new Option(w.title+" · "+w.app,String(i))));
+  $("action-info").textContent="Review the proposed action before it runs.";
+ }catch(e){$("action-info").textContent=e.message}
+};
+$("inspect").onclick=async()=>{
+ const w=windows[$("windows").value];if(!w)return;
+ const task=$("app-task").value;
+ $("inspect").disabled=true;$("action-info").textContent="Matching controls locally…";
+ try{
+  const plan=await request("/api/computer",{...w,step:"plan",task,approved:true,model:$("composer-model").value==="auto"?automatic("desktop"):selectedModel});
+  if(!$("computer").open||task!==$("app-task").value||windows[$("windows").value]!==w)return;
+  planId=plan.id;const t=plan.target;
+  $("action-info").textContent=(t.button?"Click “"+t.button+"”":"Type “"+t.text+"” in “"+t.field+"”")+" in "+t.title+"? Approval expires in 60 seconds.";
+  $("inspect").hidden=true;$("execute").hidden=false;
+ }catch(e){$("action-info").textContent=e.message}finally{$("inspect").disabled=false}
+};
+$("execute").onclick=async()=>{
+ const key=planId;resetPlan();$("action-info").textContent="Acting on the approved window…";
+ try{
+  const result=await request("/api/computer",{step:"execute",id:key,approved:true});
+  $("action-info").textContent="Action delivered. "+result.after.join(" · ");
+ }catch(e){$("action-info").textContent=e.message}
+};

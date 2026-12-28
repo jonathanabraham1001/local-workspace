@@ -42,7 +42,11 @@ function claimAction() {
   catch { throw Error("This one-time desktop approval has already been consumed."); }
 }
 const action = process.argv[2];
-if (action === "snapshot" || action === "verify") {
+if(action==="controls"){
+  const all=flatten(snapshot().tree).filter(n=>n.name && n.name.length<=140 && !/password|secret|token|api key|credit card|passcode/i.test(n.name) && !n.is_password);
+  const controls=all.filter(n=>n.role==="button"&&n.bounds || n.ref_id&&n.available_actions?.some(a=>a==="TypeText"||a==="SetValue")).map(n=>({operation:n.role==="button"?"click":"type",name:n.name}));
+  console.log(JSON.stringify(controls.filter(c=>controls.filter(x=>x.operation===c.operation&&x.name===c.name).length===1)));
+} else if (action === "snapshot" || action === "verify") {
   console.log(JSON.stringify(observe(), null, 2));
 } else if (action === operation) {
   const before = snapshot();

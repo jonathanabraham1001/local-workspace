@@ -1135,3 +1135,9 @@ select option{background:#282729;color:white}
 #composer-status:empty{display:none}
 @media (hover:none){.entry .more{opacity:1}}
 @media(max-width:1100px){#model-status,.version{display:none}}
+
+#composer-model{font:12px "Segoe UI";background:transparent;color:#eee;border:0;min-width:65px;max-width:156px;text-overflow:ellipsis}#copy-dialog{padding:22px;max-width:min(450px,92vw)}#copy-dialog p{margin:14px 0;overflow-wrap:anywhere}#cancel-copy{color:#eee;padding:8px}.sidebar .entry .more{opacity:.68}.sidebar .entry:hover .more{opacity:1}
+
+#computer{padding:22px;width:min(440px,92vw)}#computer p{margin:12px 0;line-height:1.5}#windows,#app-task{display:block;border:1px solid #555;background:#191919;color:white;border-radius:10px;width:100%;padding:10px;margin:10px 0}#app-task{height:90px}#computer-close{color:white;padding:8px}
+
+#model-select{display:none}#composer-model{max-width:min(180px,36%);cursor:pointer;padding:6px 3px;border-radius:8px}#composer-model:hover{background:#444349}#composer-model option{color:white;background:#242427}#composer-status{max-width:100px;text-overflow:ellipsis;white-space:nowrap}#composer .composer-bottom{flex-wrap:wrap}
