@@ -70,24 +70,46 @@ function timeLabel(value) {
   const date = new Date(value);
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+const expanded = new Set(JSON.parse(localStorage.getItem("ally-folders") || "[]"));
+const locationArgs = new URLSearchParams(location.search);
+if (locationArgs.has("project")) {
+  selectedProject = locationArgs.get("project");
+  selectedChat = locationArgs.get("chat");
+  expanded.add(selectedProject);
+  history.replaceState(null,"","/");
+}
+let trash = [];
+function row(item,nested=false) {
+  const folder = !item.projectId;
+  const key = folder ? "project" : "chat";
+  const active = item.id === (folder ? selectedProject : selectedChat);
+  const label = html(folder ? item.name : item.title);
+  return '<div class="entry '+(active?'current ':'')+(nested?'nested':'')+'"><button title="'+label+'" data-'+key+'="'+html(item.id)+'" '+(folder?'aria-expanded="'+expanded.has(item.id)+'"':'')+'>'+(folder?icon(expanded.has(item.id)?"open":"folder"):"")+'<span>'+label+'</span></button><button class="more" aria-label="Options for '+label+'" data-kind="'+key+'" data-id="'+html(item.id)+'">•••</button></div>';
+}
 function renderSidebar() {
-  const pinsFirst = (a,b) => Number(!!b.pinned) - Number(!!a.pinned);
   $("pin-chat").textContent = chat()?.pinned ? "Unpin" : "Pin";
+  $("pin-chat").disabled = !chat();
   $("share-chat").disabled = !chat()?.runs.length;
-  $("profile-btn").textContent = (localStorage.getItem("ally-name") || "Profile") + " · Usage";
-  $("projects").innerHTML = data.projects.filter(item => item.kind !== "chat").sort(pinsFirst).map(item => '<button class="project-row ' + (item.id === selectedProject ? "selected" : "") + '" data-project="' + html(item.id) + '" aria-pressed="' + (item.id === selectedProject) + '"><span class="project-mark">{ }</span><span class="row-text"><span class="row-name">' + (item.pinned ? "★ " : "") + html(item.name) + '</span><span class="row-meta">' + (item.kind === "repository" ? "Existing local Git repo" : "Local web project") + '</span></span></button>').join("");
-  const query = $("search").value.trim().toLowerCase();
-  const chats = data.chats.filter(item => query ? item.title.toLowerCase().includes(query) : item.projectId === selectedProject)
-    .sort((a,b) => pinsFirst(a,b) || Date.parse(b.runs.at(-1)?.startedAt || b.createdAt) - Date.parse(a.runs.at(-1)?.startedAt || a.createdAt));
-  if (sourceProject && sourceProject !== selectedProject) {
-    showFiles(false);
-    $("editor").append($("edit-form"));
-    $("choose").hidden = false;
-    sourceProject = null;
+  const name = localStorage.getItem("ally-name") || "Local profile";
+  $("profile-btn").innerHTML = '<span class="initial">'+html(name[0].toUpperCase())+'</span>'+html(name)+'<small>Usage</small>';
+  const q = $("search").value.trim().toLowerCase();
+  const matches = text => text.toLowerCase().includes(q);
+  const chats = data.chats.slice().sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||Date.parse(b.runs.at(-1)?.startedAt || b.createdAt)-Date.parse(a.runs.at(-1)?.startedAt || a.createdAt));
+  const projects = data.projects.filter(p=>p.kind!=="chat");
+  function group(p) {
+    const children = chats.filter(c=>c.projectId===p.id && matches(c.title));
+    if (!matches(p.name) && !children.length) return "";
+    return row(p)+((expanded.has(p.id)||q)?children.map(c=>row(c,true)).join("")+'<button class="inside-new" data-new="'+html(p.id)+'">＋ New chat</button>':"");
   }
-  $("chats").innerHTML = chats.map(item => '<button class="chat-row ' + (item.id === selectedChat ? "selected" : "") + '" data-chat="' + html(item.id) + '" aria-pressed="' + (item.id === selectedChat) + '"><span class="chat-icon">▱</span><span class="row-text"><span class="row-name">' + (item.pinned ? "★ " : "") + html(item.title) + '</span><span class="row-meta">' + timeLabel(item.createdAt) + ' · ' + item.runs.length + ' ' + (item.runs.length === 1 ? "turn" : "turns") + '</span></span></button>').join("");
-  $("new-chat").disabled = !selectedProject;
-  $("general-chat").classList.toggle("selected", generalChat());
+  const pinned = projects.filter(p=>p.pinned).map(group).join("")+chats.filter(c=>c.pinned && matches(c.title)).map(c=>row(c)).join("");
+  $("pins").innerHTML = pinned ? '<div class="group-title">Pinned</div>'+pinned : "";
+  $("projects").innerHTML = projects.filter(p=>!p.pinned).map(group).join("");
+  $("chats").innerHTML = chats.filter(c=>!c.pinned && matches(c.title)).map(c=>row(c)).join("");
+  if (sourceProject && sourceProject!==selectedProject) {
+    showFiles(false); $("editor").append($("edit-form")); $("choose").hidden=false; sourceProject=null;
+  }
+  $("new-chat").disabled=!selectedProject;
+  $("general-chat").classList.toggle("selected",generalChat());
 }
 function statusName(run) {
   if (run.status === "running") return "Running locally";
@@ -97,7 +119,7 @@ function statusName(run) {
 }
 function activityView(run) {
   const entries = run.activity.map(entry => '<div class="activity-line"><strong>' + html(entry.label) + '</strong>' + (entry.detail ? '<br>' + html(entry.detail) : "") + '</div>').join("");
-  return '<section class="activity-card"><div class="activity-header"><span>Agent activity</span><span class="run-state ' + (run.status === "running" ? "running" : run.status === "complete" ? "" : "error") + '">' + statusName(run) + '</span></div><div class="activity-log">' + (entries || "Preparing local run…") + '</div></section>';
+  return '<details class="activity-card"><summary class="activity-header"><span>› Activity</span><span class="run-state ' + (run.status === "running" ? "running" : run.status === "complete" ? "" : "error") + '">' + statusName(run) + '</span></summary><div class="activity-log">' + (entries || "Preparing local run…") + '</div></details>';
 }
 function resultView(run) {
   if (run.status === "running") return "";
@@ -241,6 +263,7 @@ function render() {
   if (["site","portfolio"].includes(selectedMode) && currentProject?.revision) selectedMode = "code";
   $("run-mode").value = selectedMode;
   $("run-mode").disabled = running || generalChat();
+  $("improve").disabled=running||busy||!!recording||!$("prompt").value.trim();
   $("effort").disabled = running;
   $("model-select").disabled = running;
   $("attach-file").disabled = running || busy;
@@ -254,7 +277,12 @@ function render() {
   renderContext();
 }
 async function refreshData() {
-  try { data = await request("/api/state"); render(); }
+  try { data = await request("/api/state");
+    trash = [...data.projects,...data.chats].filter(item=>item.trashed);
+    data.projects = data.projects.filter(p=>!p.trashed);
+    data.chats = data.chats.filter(c=>!c.trashed && data.projects.some(p=>p.id===c.projectId));
+    render();
+    if(locationArgs.has("file") && !sourceProject && project()?.id===locationArgs.get("project")){ await $("edit-source").onclick();locationArgs.delete("file"); } }
   catch (error) { notice = error.message; render(); }
 }
 async function refreshHealth() {
@@ -266,7 +294,7 @@ async function refreshHealth() {
     const select = $("model-select");
     const currentNames = Array.from(select.options).map(option => option.value);
     if (JSON.stringify(currentNames) !== JSON.stringify(installedModels.map(model => model.name))) {
-      select.innerHTML = installedModels.map(model => '<option value="' + html(model.name) + '">' + html(model.name) + '</option>').join("");
+      select.innerHTML = installedModels.map(model => '<option value="' + html(model.name) + '">' + html(model.name) + (model.name==='qwen3:8b'?' · Coding':model.name==='qwen3.5:4b'?' · Fast':'') + '</option>').join("");
     }
     select.value = selectedModel;
   } catch { health = false; }
@@ -288,14 +316,104 @@ async function sendMessage(event) {
   } catch (error) { notice = error.message; }
   finally { busy = false; render(); }
 }
-$("projects").addEventListener("click", event => {
-  const button = event.target.closest("[data-project]");
-  if (button) select(button.dataset.project);
-});
-$("chats").addEventListener("click", event => {
-  const button = event.target.closest("[data-chat]");
-  if (button) { const item= data.chats.find(c=>c.id===button.dataset.chat); $("search").value=""; select(item.projectId,item.id); }
-});
+const paths = {
+  folder:"M3 6h6l2 2h10v11H3z M3 6V4h6l2 2",
+  open:"M3 18V5h6l2 2h9v3 M3 19l3-8h16l-3 8z",
+  panel:"M3 4h18v16H3z M9 4v16",
+  pen:"M13 5H5v14h14v-8 M10 14l1-4 8-8 3 3-8 8z",
+  chat:"M5 17a9 8 0 1 1 4 2l-6 2z",
+  mic:"M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v4",
+  wand:"M3 19l12-12 3 3L6 22z M12 10l3 3 M6 2v6 M3 5h6 M19 14v6 M16 17h6",
+  trash:"M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
+  attach:"M12 5v14 M5 12h14",send:"M12 20V4 M5 11l7-7 7 7"
+};
+function icon(key){return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[key]+'"/></svg>';}
+for(const [id,key] of Object.entries({"start-chat":"pen","general-chat":"chat","open-repo":"open","trash-open":"trash"})) $(id).insertAdjacentHTML("afterbegin",icon(key));
+for(const [id,key,title] of [["sidebar-toggle","panel","Toggle sidebar"],["improve","wand","Improve prompt"],["voice","mic","Dictate"],["attach-file","attach","Attach files"],["send","send","Send"]]){
+  $(id).innerHTML=icon(key);$(id).title=title;$(id).setAttribute("aria-label",title);
+}
+function collapse(value) {
+  document.body.classList.toggle("compact",value);
+  $("sidebar-toggle").setAttribute("aria-expanded",String(!value));
+  localStorage.setItem("ally-compact",String(value));
+}
+collapse(localStorage.getItem("ally-compact")==="true");
+$("sidebar-toggle").onclick=()=>collapse(!document.body.classList.contains("compact"));
+function remember(){localStorage.setItem("ally-folders",JSON.stringify([...expanded]));}
+const menu=$("row-menu");
+let target,kind,action;
+$("library").onclick=e=>{
+  const btn=e.target.closest("button"); if(!btn)return;
+  const d=btn.dataset;
+  if(d.kind){
+    kind=d.kind;
+    target=(kind==="project"?data.projects:data.chats).find(i=>i.id===d.id);
+    menu.innerHTML=[["pin",target.pinned?"Unpin":"Pin"],["rename","Rename"],["share","Share"],["window","Open in new window"],["delete","Delete"]].map(([key,label])=>'<button data-command="'+key+'">'+label+'</button>').join("");
+    const pos=btn.getBoundingClientRect();
+    menu.showPopover();
+    menu.style.left=Math.max(8,Math.min(pos.right-20,innerWidth-menu.offsetWidth-8))+"px";
+    menu.style.top=Math.max(8,Math.min(pos.bottom,innerHeight-menu.offsetHeight-8))+"px";
+    return;
+  }
+  if(d.new){expanded.add(d.new);remember();select(d.new);$("new-chat").click();return;}
+  if(d.project){
+    if(expanded.has(d.project)) expanded.delete(d.project); else expanded.add(d.project);
+    remember();select(d.project);
+  } else if(d.chat){ const item=data.chats.find(c=>c.id===d.chat);$("search").value="";select(item.projectId,item.id); }
+};
+function shareItems(items,title) {
+  $("share").querySelector("h2").textContent="Share "+title;
+  $("export-text").value=items.map(c=>"# "+c.title+"\n\n"+c.runs.map(r=>"You:\n"+r.prompt+"\n\nCode Ally:\n"+r.assistant).join("\n\n---\n\n")).join("\n\n");
+  $("system-share").hidden=!navigator.share;$("copy-chat").textContent="Copy";$("share").showModal();
+}
+menu.onclick=async e=>{
+  action=e.target.dataset.command;if(!action)return;
+  menu.hidePopover();
+  const folder=kind==="project", label=folder?target.name:target.title;
+  if(action==="pin")return pinItem(kind,target);
+  if(action==="window"){
+    const query=new URLSearchParams({project:folder?target.id:target.projectId});
+    if(!folder)query.set("chat",target.id);
+    window.open("/?"+query,"_blank","popup,noopener,width=1360,height=860");return;
+  }
+  if(action==="share")return shareItems(folder?data.chats.filter(c=>c.projectId===target.id):[target],folder?"project chats":"conversation");
+  const remove=action==="delete";
+  $("manage-title").textContent=remove?"Move to Trash?":"Rename "+kind;
+  $("manage-hint").textContent=remove?label+" will move to Trash. Files stay on disk.":"Changes the display name in Code Ally.";
+  $("rename-input").hidden=remove;$("rename-input").value=label;
+  $("manage-save").textContent=remove?"Move to Trash":"Save";
+  $("manage").showModal();if(!remove)$("rename-input").select();
+};
+$("manage-cancel").onclick=()=>$("manage").close();
+$("rename-input").onkeydown=e=>{if(e.key==="Enter")$("manage-save").click();};
+$("manage-save").onclick=async()=>{
+  try {
+    await request("/api/library",{kind,id:target.id,action,name:$("rename-input").value});
+    $("manage").close();await refreshData();
+  } catch(e){$("manage-hint").textContent=e.message;}
+};
+$("trash-open").onclick=()=>{
+  $("trash-items").replaceChildren(...trash.map(t=>{
+    const b=document.createElement("button");b.textContent="Restore · "+(t.name||t.title);
+    b.onclick=async()=>{await request("/api/library",{kind:t.projectId?"chat":"project",id:t.id,action:"restore"});$("trash-dialog").close();await refreshData();};return b;
+  }));
+  if(!trash.length)$("trash-items").textContent="Trash is empty.";
+  $("trash-dialog").showModal();
+};
+$("trash-close").onclick=()=>$("trash-dialog").close();
+$("improve").onclick=async()=>{
+  const prompt=$("prompt").value.trim(); if(!prompt || busy || recording || data.activeRun)return;
+  busy=true;notice="Improving locally…";render();
+  const current=selectedChat;
+  try {
+    const {draft}=await request("/api/improve",{prompt,model:selectedModel});
+    notice="";if(current!==selectedChat)return;
+    $("suggestion").value=draft;$("draft").showModal();
+  } catch(e){notice=e.message;}
+  finally{busy=false;await refreshData();}
+};
+$("discard").onclick=()=>$("draft").close();
+$("accept").onclick=()=>{$("prompt").value=$("suggestion").value.slice(0,6000);$("draft").close();$("prompt").focus();render();};
 $("new-chat").addEventListener("click", async () => {
   try {
     const created = await request("/api/chats", { projectId: selectedProject });
@@ -499,9 +617,9 @@ $("edit-source").onclick = async () => {
     sourceProject = selectedProject;
     const {files} = await request("/api/editor", {projectId:sourceProject});
     if (!files.length) throw Error("Approve editable files in Open Repository first.");
-    $("source-file").replaceChildren(...files.map(file => new Option(file,file)));
+    showSources(files,locationArgs.get("file"));
     $("dock").append($("edit-form")); $("choose").hidden=true; showFiles(true);
-    await loadSource();
+    if ($("source-file").value) await loadSource();
   } catch (error) { notice = error.message; render(); }
 };
 $("source-file").onchange = loadSource;
@@ -524,19 +642,9 @@ async function pinItem(kind, item) {
   } catch(error) { notice=error.message; render(); }
 }
 $("pin-chat").onclick = () => pinItem("chat", chat());
-const pinProject = document.createElement("button");
-pinProject.className = "open-repository";
-pinProject.id = "pin-project";
-$("projects").after(pinProject);
-pinProject.onclick = () => pinItem("project", project());
-function updateProjectPin() {
-  pinProject.hidden = generalChat();
-  pinProject.textContent = project()?.pinned ? "★ Unpin project" : "☆ Pin project";
-}
-setInterval(updateProjectPin, 500);
 $("profile-btn").onclick = () => {
   $("nickname").value = localStorage.getItem("ally-name") || "";
-  const runs = data.chats.flatMap(c => c.runs);
+  const runs = [...data.chats.flatMap(c => c.runs), ...data.chats.flatMap(c=>c.runs.filter(r=>r.consults).map(r=>({model:r.model,tokens:r.consults}))), ...(data.rewrites||[])];
   const rows = new Map();
   for (const run of runs) {
     if (!run.tokens) continue;
@@ -548,8 +656,10 @@ $("profile-btn").onclick = () => {
   }
   const total = [...rows.values()].reduce((n,row) => n + row.input + row.output,0);
   $("usage").innerHTML = '<h3>' + total.toLocaleString() + ' recorded tokens</h3>' +
-    [...rows].map(([name,row]) => '<p><strong>'+html(name)+'</strong><br>'+row.input.toLocaleString()+' input · '+row.output.toLocaleString()+' output</p>').join("") +
+    [...rows].map(([name,row]) => '<p><strong>'+html(name)+'</strong><br>'+row.input.toLocaleString()+' input · '+row.output.toLocaleString()+' output<i></i></p>').join("") +
     '<p>'+runs.filter(r=>!r.tokens).length+' turns without usage data excluded. Totals cover saved chats on this PC.</p>';
+  const bars=[...$("usage").querySelectorAll("i")];
+  [...rows.values()].forEach((row,i)=>{bars[i].style.width=Math.round(100*(row.input+row.output)/Math.max(1,total))+"%";});
   $("profile").showModal();
 };
 $("profile-done").onclick = () => {
@@ -558,6 +668,7 @@ $("profile-done").onclick = () => {
   renderSidebar();
 };
 $("share-chat").onclick = () => {
+  $("share").querySelector("h2").textContent="Share conversation";
   $("export-text").value = chat().runs.map(run => "You:\n"+run.prompt+"\n\nCode Ally:\n"+run.assistant).join("\n\n---\n\n");
   $("system-share").hidden = !navigator.share;
   $("copy-chat").textContent = "Copy";
@@ -621,7 +732,7 @@ $("voice").onclick = async () => {
     $("voice-strip").hidden = true;
     field.readOnly = false;
     $("voice").disabled = false;
-    $("voice").textContent = "◉ Voice";
+    $("voice").innerHTML = icon("mic");
     render();
   }
   async function transcribe(partial) {
@@ -720,9 +831,23 @@ const download = $("download-model");
 let pulling = false;
 function describeModel() {
   const installed = installedModels.some(m => m.name === download.value);
+  $("recommendations").replaceChildren(...[
+    ["qwen3:8b","1 · Recommended for coding","Verified locally"],
+    ["qwen3.5:4b","2 · Quick chat","Lower memory use"],
+    ["qwen2.5-coder:7b","Code specialist","Unbenchmarked"],
+    ["deepseek-r1:7b","Reasoning","Unbenchmarked"],
+    ["qwen3.5:9b","Larger model","May use CPU"]
+  ].map(([id,label,hint])=>{
+    const b=document.createElement("button"); b.type="button";
+    const available=installedModels.some(m=>m.name===id);
+    b.innerHTML="<strong>"+id+"</strong><span>"+label+"</span><small>"+hint+" · "+(available?"Installed":"Download")+"</small>";
+    b.disabled=!!data?.activeRun || pulling;
+    b.onclick=()=>{if(available){$("model-select").value=id;$("model-select").dispatchEvent(new Event("change"));$("models-dialog").close();}else{download.value=id;describeModel();$("download-approve").focus();}};
+    return b;
+  }));
   $("model-details").textContent = "Selected · " + selectedModel + " · " + levels[effort.value] + ". Choose any installed local Ollama model in the top bar.";
   $("download-info").textContent = installed ? "Already installed. Select it in the top bar." :
-    ({ "qwen3.5:4b": "Compact · about 3.3 GB", "qwen3:8b": "Default · about 5.2 GB", "qwen3.5:9b": "Larger · about 6.6 GB. May spill to CPU with 8 GB VRAM" })[download.value] + ". Downloads public weights over the internet. No project data is sent.";
+    ({ "qwen3.5:4b": "Compact · about 3.3 GB", "qwen3:8b": "Default · about 5.2 GB", "qwen3.5:9b": "Larger · may spill to CPU with 8 GB VRAM", "deepseek-r1:7b":"Reasoning · about 4.7 GB · try Chat first", "qwen2.5-coder:7b":"Coding · about 4.7 GB" })[download.value] + ". Downloads public weights over the internet. No project data is sent.";
   $("download-approve").disabled = installed || pulling;
 }
 download.onchange = describeModel;
@@ -767,3 +892,50 @@ function expandPanel(open) {
 }
 $("expand-preview").onclick = () => expandPanel($("expand-preview").getAttribute("aria-pressed") !== "true");
 document.addEventListener("keydown", e => {if (e.key === "Escape") expandPanel(false);});
+let sourceList=[];
+function filePrefs(){
+  return JSON.parse(localStorage.getItem("ally-files:"+sourceProject)||"{}");
+}
+function savePrefs(prefs){
+  localStorage.setItem("ally-files:"+sourceProject,JSON.stringify(prefs));
+}
+function showSources(list,preferred){
+  sourceList=list;
+  const prefs=filePrefs();
+  const choices=list.filter(f=>!prefs[f]?.removed).sort((a,b)=>Number(!!prefs[b]?.pin)-Number(!!prefs[a]?.pin));
+  $("source-file").replaceChildren(...choices.map(f=>new Option((prefs[f]?.pin?"★ ":"")+(prefs[f]?.name||f),f)));
+  if(choices.includes(preferred))$("source-file").value=preferred;
+  $("source-file").disabled=!choices.length;
+  $("source-text").disabled=!choices.length;
+  $("edit-form").querySelector(".primary").disabled=!choices.length;
+  if(!choices.length){$("source-text").value="";$("edit-status").textContent="Use ••• to restore hidden files.";}
+}
+$("file-menu-btn").onclick=()=>{
+  const f=$("source-file").value, prefs=filePrefs(), meta=prefs[f]||{};
+  const list=$("file-actions");list.replaceChildren();
+  $("file-label").textContent=f || "No files shown";
+  function option(label,fn){
+    const b=document.createElement("button");b.textContent=label;b.type="button";
+    b.onclick=()=>{$("file-dialog").close();fn();};list.append(b);
+  }
+  const update=()=>{prefs[f]=meta;savePrefs(prefs);showSources(sourceList,f);};
+  if(f){
+    option(meta.pin?"Unpin":"Pin",()=>{meta.pin=!meta.pin;update();});
+    option("Rename display label",()=>{const label=prompt("Display name in Code Ally. The file path stays the same.",meta.name||f);if(label?.trim()){meta.name=label.trim().slice(0,80);update();}});
+    option("Share text",()=>{
+      $("share").querySelector("h2").textContent="Share a copy of "+f;
+      $("export-text").value=$("source-text").value;
+      $("system-share").hidden=!navigator.share;$("copy-chat").textContent="Copy";$("share").showModal();
+    });
+    option("Open in new window",()=>window.open("/?"+new URLSearchParams({project:sourceProject,file:f}),"_blank","popup,noopener,width=1360,height=860"));
+    option("Remove from list",async()=>{
+      if($("source-text").value!==(originalText??"")){$("edit-status").textContent="Save your edits first.";return;}
+      meta.removed=true;update();if($("source-file").value)await loadSource();
+    });
+  }
+  for(const file of sourceList.filter(x=>prefs[x]?.removed))option("Restore · "+file,async()=>{
+    const prior=$("source-file").value;prefs[file].removed=false;savePrefs(prefs);showSources(sourceList,prior||file);if(!prior)await loadSource();
+  });
+  $("file-dialog").showModal();
+};
+$("file-done").onclick=()=>$("file-dialog").close();

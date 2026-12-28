@@ -10,6 +10,14 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
+## New in 0.6
+
+- Toggle the sidebar beside the app name. Expand a project to see its chats or search across all conversations. The three-dot menu pins, renames, shares, opens a separate window or moves the item to Trash. Restore from Trash to bring it back. Removing a project leaves files on disk. Share lets you review and export chat text and does not publish a project.
+- File options in Open file are local to this app profile. Pin and rename a display label, share text, open another window or remove a file from the picker and restore it later. The underlying paths and repository permissions are unchanged.
+- Type a draft and choose the wand to suggest a clearer prompt using the selected local model. Review it before sending. Use the microphone for Whisper dictation. Profile usage includes reported planner and rewrite tokens.
+- Deep coding uses the selected local model sequentially for a plan, a critique, and OpenCode execution. Inspect Activity to read the advice, then check Changes and Tests. Planning and review only see the prompt. Only the coding step uses repository tools. Longer runs can take several minutes.
+- Models includes optional DeepSeek R1 7B and Qwen2.5 Coder 7B downloads. Suggestions describe intended uses. Model speed and tool reliability depend on your PC. Check a new model in a disposable project first.
+
 ## Using the workspace
 
 Find projects and recent chats on the left. Use the middle pane for conversation, changes, tests and tools. Switch between Open file and Live preview on the right. Press **Enter** to send or **Shift+Enter** for a new line.

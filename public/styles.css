@@ -1053,3 +1053,85 @@ dialog input[type=checkbox],.check-label input{width:auto;margin:0;accent-color:
 #voice-strip:not([hidden]){display:flex;align-items:center;gap:10px;padding:6px 0;color:#c4cfdf;font-size:12px}
 #wave{flex:1;min-width:0;height:30px}
 #cancel-voice{border:1px solid #656268;border-radius:50%;width:28px;height:28px;font-size:19px;color:#eee}
+
+/* Library and composer */
+body{font-family:"Segoe UI",sans-serif;background:#19191a}
+.topbar,.sidebar{background:#201f20}
+.topbar{border-bottom:1px solid #ffffff0b;padding:0 14px}
+.logo,.model-divider,.sidebar .eyebrow{display:none}
+#sidebar-toggle,.sidebar button,.entry,.group-title,.composer-bottom button{display:flex;align-items:center;gap:10px}
+#sidebar-toggle{padding:5px;color:#ddd}
+.sidebar{padding:9px 9px 5px;overflow:hidden;gap:2px}
+.sidebar button{font-weight:400;justify-content:flex-start;line-height:1.35;border-radius:8px;text-align:left;color:#dedddf;font-size:13px}
+.sidebar button:hover,.entry:hover,#row-menu button:hover{background:#ffffff0c}
+.sidebar #search{margin:12px 3px 0;width:calc(100% - 6px);border:1px solid #ffffff12;background:#ffffff04;padding:8px 10px}
+#library{overflow:auto;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:#484649 transparent}
+.group-title{height:31px;justify-content:space-between;color:#99979c;font-size:12px;font-weight:600;margin:18px 8px 4px}
+.group-title button{font-size:17px;padding:4px;color:#aaa}
+.entry{gap:0;border-radius:8px;margin:1px 0}
+.entry.current{background:#ffffff13}
+.entry button:first-child{flex:1;min-width:0}
+.entry svg,.sidebar svg{flex-shrink:0;color:#ccc}
+.entry span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.entry .more{opacity:0;justify-content:center;padding:4px 7px;font-size:10px;letter-spacing:1px}
+.entry:is(:hover,:focus-within,.current) .more{opacity:1}
+.nested button:first-child,.sidebar .inside-new{padding-left:35px}
+.sidebar .inside-new,#trash-open{color:#aaa;font-size:12px}
+#profile-btn{padding:11px 9px;border-radius:0;border-top:1px solid #ffffff15}
+#profile-btn small{margin-left:auto;color:#aaa}
+.initial{display:grid;place-items:center;border-radius:50%;width:25px;height:25px;background:#0d8676;color:white}
+.compact .sidebar{display:none}
+@media(min-width:791px){.compact .workspace{grid-template-columns:minmax(395px,1.15fr) minmax(350px,1fr)}}
+#row-menu,dialog{background:#2b2a2d;color:#efedf1;border:1px solid #ffffff18;border-radius:15px;box-shadow:0 15px 45px #0005}
+#row-menu{margin:0;position:fixed;inset:auto;width:207px;padding:6px}
+#row-menu button,#trash-items button{display:block;text-align:left;padding:10px;width:100%;border-radius:8px;color:#eee;font-size:13px;overflow-wrap:anywhere}
+#row-menu [data-command=delete]{color:#ff9393;border-top:1px solid #ffffff10}
+#manage,#draft,#trash-dialog,#profile{padding:22px;width:min(440px,90vw);max-height:80vh;overflow:auto}
+#manage input,#suggestion{background:#1a191a;border:1px solid #555;padding:12px;color:white;border-radius:10px;width:100%;margin:14px 0}
+#suggestion{height:250px;line-height:1.55}
+#trash-close,#manage-cancel,#discard{padding:10px;color:#ccc}
+#usage i{display:block;height:6px;border-radius:6px;margin:8px 0 20px;background:linear-gradient(90deg,#5799ff,#88c7fd);transform-origin:left;animation:grow .6s ease-out}
+@keyframes grow{from{transform:scaleX(0)}}
+@media(prefers-reduced-motion:reduce){#usage i{animation:none}}
+#composer{border:1px solid #ffffff09;background:#333235;padding:10px 12px}
+#composer .composer-bottom button{justify-content:center;color:#e1dfe3;background:transparent;border:0;padding:7px;border-radius:50%;min-width:32px}
+#composer .composer-bottom button:hover{background:#ffffff16}
+#composer #send{background:#3477e9;color:white;width:33px;height:33px}
+#composer-status{flex:1;overflow:hidden;font-size:11px}
+#run-mode,#model-select,.thread-actions button,#models-open{border:0;background:#ffffff08;color:#dfdfe2;border-radius:8px}
+select option{background:#282729;color:white}
+#voice{margin-left:auto}
+.conversation,.preview,.composer-wrap{background:#19191a}
+.conversation-head,.tabs,.preview-head{border-color:#ffffff12}
+#profile-btn:hover,#trash-items button:hover{background:#ffffff0d}
+#row-menu:popover-open{animation:reveal .13s ease-out}
+@keyframes reveal{from{opacity:0;transform:translateY(-4px)}}
+
+[hidden],#composer .composer-bottom button[hidden]{display:none!important}
+.activity-card summary{cursor:pointer}
+.activity-card:not([open]){background:transparent;border:0}
+.activity-card:not([open]) summary{border:0;background:transparent;padding:4px 0;color:#a9a7ad}
+#recommendations button{width:100%;display:grid;grid-template-columns:1fr 1.25fr;align-items:center;text-align:left;margin:5px 0;gap:3px}
+#recommendations small{grid-column:2;color:#bab9c0}
+#recommendations button:hover{background:#41414a}
+#models-dialog{max-height:90vh;overflow:auto}
+#composer textarea{resize:none}
+#composer .composer-bottom{gap:5px}
+#usage i{min-width:2px}
+
+.source-row{display:flex;align-items:center;gap:8px}
+.source-row select{min-width:0;flex:1}
+#file-menu-btn,#file-actions button,#file-done{background:#ffffff09;color:#eee;padding:10px 12px;border-radius:9px}
+#file-dialog{padding:22px;width:min(380px,90vw)}
+#file-actions button{display:block;width:100%;margin:5px 0;text-align:left}
+#file-actions button:hover{background:#ffffff19}
+#file-dialog p{color:#aaa;margin:10px 0 18px}
+#file-done{margin-top:10px}
+
+#projects{max-height:30vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a393b transparent}
+#library{scrollbar-gutter:stable}
+#composer button:disabled{opacity:.45}
+.sidebar .entry .more:focus-visible{opacity:1}
+#composer-status:empty{display:none}
+@media (hover:none){.entry .more{opacity:1}}
+@media(max-width:1100px){#model-status,.version{display:none}}

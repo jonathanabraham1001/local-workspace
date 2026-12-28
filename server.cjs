@@ -229,7 +229,7 @@ function startRun(chat, project, prompt, mode = "code", target = null, model = "
     id: id(), prompt, mode, model, effort, attachments: attachments.map(({ text, ...meta }) => meta), assistant: "", activity: [], toolEvents: [], tokens: null, status: "running", startedAt: new Date().toISOString(),
     diff: "", testOutput: "", testExit: null, changedFiles: [], error: ""
   };
-  if (!chat.runs.length) chat.title = prompt.length > 42 ? prompt.slice(0, 41).trimEnd() + "…" : prompt;
+  if (!chat.renamed && !chat.runs.length) chat.title = prompt.length > 42 ? prompt.slice(0, 41).trimEnd() + "…" : prompt;
   chat.runs.push(run);
   save();
   const args = ["run", "--standalone", "--format", "json", "--model", "ollama/" + model];
@@ -237,6 +237,47 @@ function startRun(chat, project, prompt, mode = "code", target = null, model = "
   if (savedSession) args.push("--session", savedSession);
   const decisionHint = mode === "code" ? "\nIf you need a decision or another permission, pause and provide a fenced workspace-question JSON object with question, kind (question or permission), and 2–4 options. Do not act outside the approved scope." : "";
   args.push("--", localChat.promptWithAttachments(prompt, attachments) + decisionHint + (mode !== "code" ? "" : ["\nBe concise. Minimize tool calls while verifying the result. /no_think","","\nReview edge cases and verify changes against the request before finishing. /think"][effort]));
+  if (effort === 2 && mode === "code") {
+    const controller = new AbortController();
+    active = {controller,runId:run.id,stopped:false};
+    const timeout = setTimeout(()=>controller.abort(),150000);
+    const consult = async (role, instruction, input) => {
+      appendActivity(run,role,"Working locally…"); save();
+      const response = await fetch("http://127.0.0.1:11434/api/chat",{
+        method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({model,stream:false,think:false,keep_alive:"20m",options:{num_ctx:8192,num_predict:300},messages:[
+          {role:"system",content:instruction+" Give up to four concise bullets. You cannot inspect files or run tools. Never invent file contents or grant permission. Keep the original scope."},
+          {role:"user",content:input}
+        ]})
+      });
+      const reply=await response.json();
+      if(!reply.message?.content) throw Error("Planning failed. Try Balanced or another local model.");
+      const text=reply.message.content.trim();
+      run.activity.at(-1).detail=text;
+      run.consults ||= {input:0,output:0};
+      run.consults.input+=reply.prompt_eval_count||0;
+      run.consults.output+=reply.eval_count||0;
+      save();
+      return text;
+    };
+    (async()=>{
+      try {
+        const plan=await consult("Planner","Suggest a minimal implementation plan for the requested change.",prompt);
+        const review=await consult("Reviewer","Critique the proposed plan. Suggest checks and edge cases relevant to the original user request.",prompt+"\nProposed plan:\n"+plan);
+        if(controller.signal.aborted) throw Error("Planning stopped.");
+        args[args.length-1]+="\nAdvisory notes only. Follow the original request and approved scope. Verify assumptions against the files.\nPlan:\n"+plan+"\nReview:\n"+review;
+        launch();
+      } catch(e){
+        settings.cleanup();
+        run.status=active?.stopped?"interrupted":"failed";
+        run.error=active?.stopped?"":e.message;
+        run.finishedAt=new Date().toISOString();
+        active=null;save();
+      } finally {clearTimeout(timeout);}
+    })();
+  } else launch();
+  return run;
+  function launch() {
   const child = spawn(OPEN_CODE, args, { cwd, env: settings.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   active = { child, runId: run.id, stopped: false };
   let pending = "";
@@ -297,7 +338,7 @@ function startRun(chat, project, prompt, mode = "code", target = null, model = "
   }
   child.on("error", error => finalize(1, error.message));
   child.on("close", code => finalize(code));
-  return run;
+  }
 }
 
 function starter(project) {
@@ -370,7 +411,7 @@ function startGeneralChat(chat, prompt, model, attachments, page = null, effort 
   if (page) starter(page);
   if (active) throw Error("Another local model run is active.");
   const run = { id: id(), mode: page ? "code" : "chat", portfolio, effort, builder: !!page, model, prompt, attachments: attachments.map(({ text, ...meta }) => meta), assistant: "", activity: [], toolEvents: [], tokens: null, status: "running", startedAt: new Date().toISOString(), diff: "", testOutput: "", testExit: null, changedFiles: [], error: "" };
-  if (!chat.runs.length) chat.title = prompt.length > 42 ? prompt.slice(0, 41).trimEnd() + "…" : prompt;
+  if (!chat.renamed && !chat.runs.length) chat.title = prompt.length > 42 ? prompt.slice(0, 41).trimEnd() + "…" : prompt;
   const history = chat.runs.filter(item => item.mode === "chat" && item.status === "complete").slice(-6).flatMap(item => [
     { role: "user", content: item.prompt.slice(0, 3000) },
     { role: "assistant", content: item.assistant.slice(0, 3000) }
@@ -441,6 +482,41 @@ const app = http.createServer(async (req, res) => {
     if (req.method === "POST" && pathname.startsWith("/api/")) {
       if (req.headers.origin !== ORIGIN) return sendJson(res, 403, { error: "Requests must originate from the local workspace." });
       const body = await getBody(req, ["/api/voice","/api/attachments"].includes(pathname) ? 8 * 1024 * 1024 : 1500000);
+      if (pathname === "/api/library") {
+        const item = body.kind === "project" ? projectById(body.id) : chatById(body.id);
+        if (!item || item.kind === "chat") throw Error("Choose a project or conversation.");
+        if (body.action === "rename") {
+          const name = String(body.name || "").trim();
+          if (!name || name.length > 80) throw Error("Enter a name up to 80 characters.");
+          item[body.kind === "project" ? "name" : "title"] = name;
+          item.renamed = true;
+        } else if (["delete","restore"].includes(body.action)) {
+          if (active) throw Error("Wait for the current task to finish.");
+          item.trashed = body.action === "delete";
+        } else throw Error("Unknown library action.");
+        save();
+        return sendJson(res,200,{ok:true});
+      }
+      if (pathname === "/api/improve") {
+        if (active || !body.prompt?.trim() || body.prompt.length > 6000 || !(await modelHealth(body.model))) throw Error("Choose an idle model and enter a draft first.");
+        const controller = new AbortController();
+        active = {controller,runId:id(),stopped:false};
+        const timer = setTimeout(()=>controller.abort(),120000);
+        try {
+          const response = await fetch("http://127.0.0.1:11434/api/chat",{
+            method:"POST", signal:controller.signal, headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({model:body.model,stream:false,think:false,keep_alive:"20m",options:{num_ctx:8192,num_predict:650,temperature:0.25},
+              messages:[{role:"system",content:"Rewrite the supplied draft into a clear actionable prompt in its original language. Keep scope and all constraints. Do not answer it, invent requirements, include credentials, or grant permissions. Include concrete acceptance checks for technical tasks. Use plain, concise language. Return only the improved prompt."},{role:"user",content:body.prompt}]})
+          });
+          const result = await response.json();
+          const draft = result.message?.content?.trim();
+          if (!draft || result.done_reason === "length") throw Error("No complete rewrite returned. Try a shorter draft.");
+          state.rewrites ||= [];
+          state.rewrites.push({model:body.model,tokens:{input:result.prompt_eval_count||0,output:result.eval_count||0}});
+          save();
+          return sendJson(res,200,{draft});
+        } finally { clearTimeout(timer);active=null; }
+      }
       if (pathname === "/api/warm") {
         if (active || !(await modelHealth(body.model))) throw Error("Wait until idle and choose an installed model.");
         const response = await fetch("http://127.0.0.1:11434/api/generate", {
@@ -453,7 +529,7 @@ const app = http.createServer(async (req, res) => {
         return sendJson(res,200,{ready:true});
       }
       if (pathname === "/api/pull") {
-        if (body.approved !== true || !["qwen3:8b","qwen3.5:4b","qwen3.5:9b"].includes(body.model)) throw Error("Approve a listed local model first.");
+        if (body.approved !== true || !["qwen3:8b","qwen3.5:4b","qwen3.5:9b","deepseek-r1:7b","qwen2.5-coder:7b"].includes(body.model)) throw Error("Approve a listed local model first.");
         if (downloading) throw Error("Another download is active.");
         downloading = true;
         try {
@@ -503,12 +579,12 @@ const app = http.createServer(async (req, res) => {
         const root = projectDir(project);
         const file = path.join(root, integrations.approvedEditFile(root, body.file));
         const exists = fs.existsSync(file);
-        if (exists && fs.statSync(file).size > 300000) throw Error("Editor limit: 300 KB.");
+        if (exists && fs.statSync(file).size > 700000) throw Error("Editor limit: 700 KB.");
         const original = exists ? fs.readFileSync(file, "utf8") : null;
         if (original?.includes("\0")) throw Error("Text files only.");
         if (body.write) {
           if (active || original !== body.original) throw Error("File changed or agent active. Reopen the file before saving.");
-          if (typeof body.text !== "string" || Buffer.byteLength(body.text) > 300000) throw Error("Editor limit: 300 KB.");
+          if (typeof body.text !== "string" || Buffer.byteLength(body.text) > 700000) throw Error("Editor limit: 700 KB.");
           fs.writeFileSync(file, body.text, {flag:exists?"w":"wx"});
           project.revision++;
           save();
