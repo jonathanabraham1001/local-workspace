@@ -109,4 +109,4 @@ function serialize(assets){
  const js=document.createElement("script");js.src="app.js";document.body.append(js);
  return "<!doctype html>\n"+document.documentElement.outerHTML;
 }
-module.exports={build,siteURL};
+module.exports={build,siteURL,publicIP};

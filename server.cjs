@@ -362,11 +362,26 @@ async function computer(body){
   if(body.step==="cancel"){computerPlans.delete(body.id);return {cancelled:true}}
   if(active)throw Error("Wait for the current task to finish.");
   if(body.step==="launch"&&body.approved===true){
+    const previous=body.program==="Calculator"?listApps().map(w=>w.windowId):null;
     const base=path.join(process.env.ProgramFiles,"Blender Foundation");
-    const exe=body.program==="Blender"&&fs.existsSync(base)?fs.readdirSync(base).filter(n=>/^Blender [0-9]+[.][0-9]+$/.test(n)).sort().reverse().map(n=>path.join(base,n,"blender.exe")).find(f=>fs.existsSync(f)):body.program==="Calculator"?path.join(process.env.SystemRoot,"System32","calc.exe"):null;
+    const exe=body.program==="Blender"&&fs.existsSync(base)?fs.readdirSync(base).filter(n=>/^Blender [0-9]+[.][0-9]+$/.test(n)).sort().reverse().map(n=>path.join(base,n,"blender.exe")).find(f=>fs.existsSync(f)):["Calculator","Notepad","Paint"].includes(body.program)?path.join(process.env.SystemRoot,"System32",({Calculator:"calc.exe",Notepad:"notepad.exe",Paint:"mspaint.exe"})[body.program]):null;
     if(!exe||!fs.existsSync(exe))throw Error("Supported application unavailable.");
     await new Promise((resolve,reject)=>spawn(exe,body.program==="Blender"?["--factory-startup","--disable-autoexec"]:[],{stdio:"ignore",detached:true}).once("error",reject).once("spawn",resolve).unref());
+    if(previous){for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,450));const found=listApps().filter(w=>w.app==="CalculatorApp.exe"&&w.title==="Calculator"&&!previous.includes(w.windowId));if(found.length===1)return {started:true,windowId:found[0].windowId,instance:found[0].instance};if(found.length>1)break}throw Error("Could not identify a new Calculator window.");}
     return {started:true};
+  }
+  if(body.step==="arithmetic"&&body.approved===true){
+    const match=String(body.expression).match(/^(\d{1,4})([+*-])(\d{1,4})$/);
+    if(!match)throw Error("Use whole numbers with plus, minus or times.");
+    const windows=listApps().filter(w=>w.app==="CalculatorApp.exe"&&w.title==="Calculator"&&w.windowId===body.windowId&&w.instance===body.instance);
+    if(windows.length!==1)throw Error("Keep exactly one standard Calculator open.");
+    const w=windows[0],key="ally-"+id();
+    const result=desktopStep(w,key,"snapshot");
+    if(!result.visibleText.some(t=>t.trim()==="Display is 0")||!result.visibleText.some(t=>t.trim()==="Expression is"))throw Error("Start with an empty Calculator showing zero.");
+    const keys={"0":"Zero","1":"One","2":"Two","3":"Three","4":"Four","5":"Five","6":"Six","7":"Seven","8":"Eight","9":"Nine","+":"Plus","-":"Minus","*":"Multiply by","=":"Equals"};
+    const actions=Array.from(match[0]+"=",k=>({...w,operation:"click",button:keys[k],description:"Press "+keys[k]}));
+    computerPlans.set(key,{actions,next:0,until:Date.now()+120000});
+    return {id:key,actions:actions.map(x=>x.description)};
   }
   if(body.step==="frame"&&body.approved===true){
     const target=listApps().find(w=>w.app===body.app&&w.title===body.title&&w.windowId===body.windowId&&w.instance===body.instance);
@@ -775,6 +790,7 @@ const app = http.createServer(async (req, res) => {
         try{return sendJson(res,200,await studio.run(body,controller.signal))}
         finally{active=null}
       }
+      if(pathname==="/api/pilot-browser")return sendJson(res,200,await require("./pilot-browser.cjs")(body));
       if(pathname==="/api/computer")return sendJson(res,200,await computer(body));
       if(pathname==="/api/site-copy"){
         if(active||body.approved!==true)throw Error("Approve this public page first.");

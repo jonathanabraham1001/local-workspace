@@ -16,7 +16,7 @@ function invoke(args, input) {
 }
 function snapshot() {
   const windows = invoke(["list-windows", "--app", target.app]);
-  const matches = windows.filter(window => window.title === target.title && window.visible && !window.minimized);
+  const matches = windows.filter(window => window.title === target.title && (target.windowId==null||window.id===target.windowId) && window.visible && !window.minimized);
   if (matches.length !== 1 || (target.instance && target.instance!==matches[0].process_instance) || (target.windowId != null && matches[0].id !== target.windowId)) throw Error("Expected exactly one approved visible window.");
   const state = invoke(["snapshot", "--window-id", matches[0].id, "--include-bounds"]);
   if (state.window.id !== matches[0].id || state.window.title !== target.title) throw Error("Approved window changed.");

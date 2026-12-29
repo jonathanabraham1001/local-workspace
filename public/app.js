@@ -733,7 +733,7 @@ async function dictate(pilot){
   field.readOnly = true;
   notice = "Requesting microphone…";
   render();
-  let stream, context, capture, source, timer, live, pending, energy = 0, last = 0;
+  let lastSpeech=0,stream, context, capture, source, timer, live, pending, energy = 0, last = 0;
   const audio = [], levels = Array(94).fill(0);
   const canvas = $("wave"), pen = canvas.getContext("2d");
   function release() {
@@ -778,6 +778,7 @@ async function dictate(pilot){
       if (recording !== session) return;
       const ok = await transcribe(false);
       if (recording !== session) return;
+      if(ok&&pilot&&$("speech-plan").checked&&pilotPanel.open)setTimeout(()=>{if(pilotPanel.open&&!working&&!recording)$("inspect").click()},0);
       notice = ok ? "Review before sending." : "No clear speech. Check your input device.";
       field.focus();
     } catch(e){ if(recording === session) notice = e.message; }
@@ -797,7 +798,7 @@ async function dictate(pilot){
       const chunk = event.inputBuffer.getChannelData(0);
       audio.push(...chunk);
       const rms = Math.sqrt(chunk.reduce((n,x)=>n+x*x,0)/chunk.length);
-      energy = Math.max(energy,rms);
+      energy = Math.max(energy,rms);if(pilot&&$("speech-plan").checked){if(rms>.012)lastSpeech=audio.length;if(lastSpeech&&audio.length-lastSpeech>32000){session.finish(false);return}}
       levels.push(Math.min(1,rms*9)); levels.shift();
       pen.clearRect(0,0,564,44);
       pen.fillStyle = "#b4cfff";
@@ -1007,7 +1008,7 @@ $("cancel-copy").onclick=()=>$("copy-dialog").close();
 
 let windows=[],plan=null,kindPilot="desktop",working=false,cancelled=false,renderController;
 const help={
- desktop:["Select a visible app. Review the steps once. Ally checks each control before acting. Keep sensitive information out of the task.","Type “hello” into Message, then click Preview and Next."],
+ desktop:["Speak or type “Open a browser, type Hello, then click Preview”. Or launch Calculator, Paint, Notepad or Blender. For existing apps, select a window.","Type “hello” into Message, then click Preview and Next."],
  animation:["Blender + FFmpeg · Make a rotating cube, ring or crystal. Choose blue, gold, red, green, purple or silver and 1–10 seconds.","A gold ring spinning and floating for 3 seconds"],
  video:["FFmpeg · Select a local MP4 up to 32 MB. Trim up to 120 seconds, mirror, mute or convert to grayscale. Your original stays unchanged.","Keep the first 10 seconds, mirror and mute."]
 };
@@ -1035,11 +1036,12 @@ $("clip").onchange=resetPlan;
 $("windows").onchange=()=>{resetPlan();clearFrame()};
 function stopPilot(){
  followUp=null;if(recording?.pilot)return recording.finish(true);cancelled=true;renderController?.abort();
- if(plan && kindPilot==="desktop")request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});
+ if(plan?.actions && kindPilot==="desktop")request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});
  $("action-info").textContent="Stopped. A step already in progress may finish.";
  $("execute").hidden=true;$("inspect").hidden=false;
 }
 $("halt").onclick=stopPilot;
+$("computer").addEventListener("cancel",e=>{if(working){e.preventDefault();stopPilot()}});
 $("computer-close").onclick=()=> $("computer").close();
 $("computer").onclose=()=>{if(working||plan)stopPilot();clearFrame();if(floating)floating.close();$("clip").value=""};
 $("computer-btn").onclick=async()=>{
@@ -1054,7 +1056,13 @@ async function refreshApps(){windows=[];$("second-app").replaceChildren();$("swi
 };
 $("inspect").onclick=async()=>{
  let w=windows[$("windows").value],task=$("app-task").value.trim(),file=$("clip").files[0];
- if(kindPilot==="desktop"&&/^(?:please )?(?:start|open|launch) blender[.!]?$/i.test(task))return $("launch-app").click();
+ if(kindPilot==="desktop"&&task){
+  if(/\b(video|clip|mp4)\b/i.test(task)&&/\b(trim|mute|mirror|edit|grayscale|cut|keep)\b/i.test(task)){switchPilot("video");if(!file){$("action-info").textContent="Select the local MP4, then choose Plan task. Your instruction is saved.";return}}
+  else if(/\b(cube|ring|crystal)\b/i.test(task)&&/\b(3d|spin|spinning|rotate|rotating|animation|blender)\b/i.test(task))switchPilot("animation");
+  else if(!w||/^(?:please )?(?:open|launch|start|visit|browse|go to) /i.test(task)){
+    resetPlan();cancelled=false;try{const ops=workflow(task);if(ops?.length){plan={ops};for(const step of ops){const li=document.createElement("li");li.textContent=step.label;$("steps").append(li)}$("action-info").textContent="Review all steps before starting. Browser sessions are separate from your profile.";$("execute").textContent="Approve and run";$("execute").hidden=false;$("inspect").hidden=true;return}}catch(e){$("action-info").textContent=e.message;return}
+  }
+ }
  if(kindPilot==="desktop"&&!$("second-app").value&&/then switch apps/i.test(task)){$("action-info").textContent="Choose a second app first.";return}
  if(!task||kindPilot==="desktop"&&!w){$("action-info").textContent=kindPilot==="desktop"?"Choose a window and describe the task.":"Describe your edit or animation first.";return;}
  if(kindPilot==="video"&&(!file||file.size>32*1024*1024)){$("action-info").textContent="Choose an MP4 up to 32 MB.";return;}
@@ -1085,7 +1093,7 @@ $("execute").onclick=async()=>{
  lockPilot(true);$("execute").hidden=true;
  const info=$("action-info");
  try{
-  if(plan.actions){
+  if(plan.ops){await runWorkflow(plan.ops)}else if(plan.actions){
    while(!cancelled&&plan.next<plan.actions.length){
     const action=plan.actions[plan.next];
     if(action.review&&!plan.confirm){
@@ -1297,4 +1305,73 @@ $("launch-app").onclick=async()=>{
  $("sidebar-toggle").addEventListener("click",layout);
  $("edit-source").addEventListener("click",()=>{prefs.hide=false;layout();persist()});
  new ResizeObserver(layout).observe(grid);layout();
+}
+
+const pilotBrowser=body=>request("/api/pilot-browser",{...body,approved:true});
+let lastBrowser;
+$("close-session").onclick=async()=>{
+ try{await pilotBrowser({id:lastBrowser,op:"close"})}catch{}finally{$("close-session").hidden=true}
+};
+function workflow(text){
+ const parts=text.trim().replace(/[.!]+$/,"").split(/(?:[,.;]?\s+(?:and\s+)?then\s+|[;,]\s+|\s+and\s+(?=open |click |type |scroll |find |launch ))/i);
+ const ops=[];
+ for(let raw of parts){
+  let t=raw.trim().replace(/^please\s+/i,"").replace(/[.!]+$/,""),m;
+  if((m=t.match(/^(?:start|open|launch)\s+(?:the )?(calculator|blender|notepad|paint)$/i))){
+   const program=m[1][0].toUpperCase()+m[1].slice(1).toLowerCase();
+   ops.push({op:"launch",program,label:"Launch "+program});continue
+  }
+  if((m=t.match(/^(?:open|launch|start|browse|visit|go to)\s+(?:(?:a|the|an) )?(?:(?:private|isolated|new|web) )?(?:(?:browser|firefox)(?:\s+(?:at|on|to))?\s*)?(?:(?:https:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s]*)?))?$/i))){
+   const url=m[1]?"https://"+m[1]:"";
+   if(!url&&!/browser|firefox/i.test(t))return null;
+   ops.push({op:"open",url,label:url?"Read only · "+url:"Open isolated Firefox · Local notes"});continue
+  }
+  if(ops.at(-1)?.program==="Calculator"&&(m=t.match(/^(?:calculate|compute|add|work out|enter)\s+(\d{1,4})\s*(plus|minus|times|multiplied by|[+*-])\s*(\d{1,4})$/i))){
+   const op=({plus:"+",minus:"-",times:"*","multiplied by":"*"})[m[2].toLowerCase()]||m[2];
+   const x=Number(m[1]),y=Number(m[3]);
+   ops.push({op:"math",expression:x+op+y,expected:op==="+"?x+y:op==="-"?x-y:x*y,label:"Calculate "+x+" "+op+" "+y});continue
+  }
+  if(!ops.some(x=>x.op==="open"))return null;
+  if((m=t.match(/^(?:scroll)(?:\s+(up|down))?$/i)))ops.push({op:"scroll",value:(m[1]||"down").toLowerCase(),label:t});
+  else if((m=t.match(/^(type|write|find|click|press)\s+(?:on\s+)?(.+)$/i))){
+   const op=({write:"type",press:"click"})[m[1].toLowerCase()]||m[1].toLowerCase();
+   const value=m[2].replace(/^["“']|["”']$/g,"");
+   if(!value||value.length>500||/\b(password|token|billing|deploy|purchase|checkout|sign in|log in|delete|publish|pay|send|submit|logout|api key)\b/i.test(value))throw Error("Keep sensitive actions and private details out of browser tasks.");
+   if(op==="type"&&ops.filter(x=>x.op==="open").at(-1).url)throw Error("Typing is available only in offline notes.");
+   ops.push({op,value,label:op+" · "+value})
+  }else return null
+ }
+ if(ops.length>12||ops.filter(x=>x.op==="open").length>1)throw Error("Use up to 12 steps and one browser window.");
+ return ops
+}
+async function runWorkflow(ops){
+ const info=$("action-info");let id,launched;
+ for(const [i,item] of ops.entries()){
+  if(cancelled)break;
+  const li=$("steps").children[i];li.className="current-step";info.textContent="Step "+(i+1)+" / "+ops.length+" · "+item.label;
+  await new Promise(r=>setTimeout(r,450));if(cancelled)break;
+  let result;
+  if(item.op==="math"){
+   await new Promise(r=>setTimeout(r,1800));if(cancelled)break;
+   const sequence=await request("/api/computer",{step:"arithmetic",windowId:launched.windowId,instance:launched.instance,approved:true,expression:item.expression});
+   try{
+    let report;
+    for(const [next,description] of sequence.actions.entries()){
+     if(cancelled)return;
+     info.textContent="Calculator · "+description;
+     report=await request("/api/computer",{step:"execute",id:sequence.id,next,approved:true});
+     if(report.pause)throw Error("Calculator stopped for review.");
+    }
+    if(!report.after.some(t=>t.replaceAll(",","").replaceAll("−","-").trim()==="Display is "+item.expected))throw Error("Could not confirm the Calculator display. Check the window.");
+    result={status:"Verified "+item.expected};
+   }finally{await request("/api/computer",{step:"cancel",id:sequence.id})}
+  }else if(item.op==="launch"){
+   launched=await request("/api/computer",{step:"launch",program:item.program,approved:true});result={status:"Launch requested"};
+  }else{
+   result=await pilotBrowser({...item,id});
+   if(item.op==="open"){id=lastBrowser=result.id;$("close-session").hidden=false}
+  }
+  li.className="done";li.append(" → "+result.status);
+ }
+ if(!cancelled)info.textContent=id?"Finished · Private browser closes automatically after 15 minutes.":ops.some(o=>o.op==="math")?"Calculator result verified.":"Launch requested. Refresh apps to select a window.";
 }

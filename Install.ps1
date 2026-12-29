@@ -22,7 +22,7 @@ foreach($item in @(@('node.exe','OpenJS.NodeJS.LTS'),@('git.exe','Git.Git'),@('p
   }
 }
 New-Item -ItemType Directory -Force -Path $dest,$tools,(Join-Path $dest 'state') | Out-Null
-foreach($file in 'studio.cjs','scene.py','site-copy.cjs','offline.js','CodeAlly.ico','Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
+foreach($file in 'studio.cjs','pilot-browser.cjs','scene.py','site-copy.cjs','offline.js','CodeAlly.ico','Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
 }
 foreach($dir in 'public','template','fonts'){

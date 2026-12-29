@@ -12,6 +12,20 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
+## Voice workflows
+
+Open the compass beside your profile, choose **Windows app**, and click the microphone. Speak a command and pause for two seconds. The local transcript becomes a proposed plan. Review it before running. Uncheck **Plan when I finish speaking** for manual dictation. Click **Float** to keep Pilot in view. Stop cancels queued steps. An in-flight step can finish.
+
+Try these commands individually.
+
+- “Open a browser, then type hello world, then click Preview.” This opens an offline notes page in a temporary Firefox profile. Copy your notes before the 15-minute timeout.
+- “Open Calculator, then calculate 2 plus 3.” Use digits and an English standard Windows Calculator. The result must match the display.
+- “Open example.com, then find documentation examples.” Review the hostname. Public mode reads static public HTTPS pages on one host. No site scripts, forms, cookies, query strings or account interactions. Some sites will fail.
+- “Mute this video and keep the first second.” Choose a local MP4, plan the edit, then review the settings before rendering.
+- “Open Blender.” Paint and Notepad are also supported when installed in the expected Windows location.
+
+These are bounded workflows. A launch request alone does not establish that an app is ready. For other supported desktop controls, select a visible app manually. Protect personal data and check every plan.
+
 ## Workspace controls · 0.9
 
 Drag either divider or focus it and use the arrow keys. Double-click to reset. Preview hides the right panel and ⇄ swaps the sides. Drag projects or chats within their group to change the order. Drop supported documents onto the composer to attach them. Right-click a row or use ••• for actions.

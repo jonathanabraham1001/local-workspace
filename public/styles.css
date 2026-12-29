@@ -1208,3 +1208,5 @@ select option{background:#282729;color:white}
 @media(max-width:790px){.compact .workspace>.preview{grid-column:1}#flip{display:none}}
 
 #second-app{width:100%;margin:3px 0 6px}#switch-tip{color:#86dbb7}
+
+#voice-auto{display:flex;align-items:center;gap:7px;color:#b3cebf;font-size:13px;margin:10px 0}#speech-plan{width:auto;accent-color:#55d69b}#steps .current-step{color:#fff;background:#20523b;border-radius:6px;padding:4px}#steps li{margin-block:5px}#close-session{color:#76deb5}
