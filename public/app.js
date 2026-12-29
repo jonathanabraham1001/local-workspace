@@ -733,7 +733,7 @@ async function dictate(pilot){
   field.readOnly = !pilot;
   notice = "Requesting microphone…";
   render();
-  let speechSamples=0,lastSpeech=0,stream, context, capture, source, timer, live, pending, energy = 0, last = 0;
+  let noiseFloor=.0015,speechSamples=0,lastSpeech=0,stream, context, capture, source, timer, live, pending, energy = 0, last = 0;
   const audio = [], levels = Array(94).fill(0);
   const canvas = $("wave"), pen = canvas.getContext("2d");
   function release() {
@@ -753,6 +753,7 @@ async function dictate(pilot){
     render();
   }
   async function transcribe(partial) {
+    if (pilot&&speechSamples<4000&&$("speech-plan").checked)return false;
     if (energy < .002 || audio.length < 6400) return false;
     const gain=Math.min(9,Math.max(1,.12/energy));
     const result = await request("/api/voice",{audio:wav(audio.map(x=>x*gain)),partial,pilot:!!pilot});
@@ -801,7 +802,9 @@ async function dictate(pilot){
       const chunk = event.inputBuffer.getChannelData(0);
       audio.push(...chunk);
       const rms = Math.sqrt(chunk.reduce((n,x)=>n+x*x,0)/chunk.length);
-      energy = Math.max(energy,rms);if(pilot&&$("speech-plan").checked){if(rms>.009){lastSpeech=audio.length;speechSamples+=chunk.length}if(speechSamples>=7200&&audio.length>80000&&audio.length-lastSpeech>48000){session.finish(false);return}}
+      energy = Math.max(energy,rms);if(pilot&&$("speech-plan").checked){const gate=Math.max(.003,Math.min(.024,noiseFloor*2.8));
+if(rms>gate){lastSpeech=audio.length;speechSamples+=chunk.length}else noiseFloor=.92*noiseFloor+.08*rms;
+if(speechSamples>=6400&&audio.length>48000&&audio.length-lastSpeech>(speechSamples<48000?30000:39000)){session.finish(false);return}}
       levels.push(Math.min(1,rms*9)); levels.shift();
       pen.clearRect(0,0,564,44);
       pen.fillStyle = "#b4cfff";
@@ -1453,6 +1456,7 @@ async function voiceRun(spoken=false){
  if(location.search==="?pilot=standalone"){
   resetPlan();cancelled=false;
   try{const r=await request("/api/native",{text});if(epoch!==pilotEpoch)return;
+   if(r.message&&!r.token&&spoken){pilotReply(r.message);return}
    if(r.message){$("action-info").textContent=r.message;if(r.token){plan={native:r.token};$("execute").hidden=false;$("inspect").hidden=true;$("execute").textContent="Approve"}return}
   }catch(e){$("action-info").textContent=e.message;return}
  }
@@ -1604,13 +1608,13 @@ async function startWidget(){
    const detail=[caption,$("steps").textContent?Array.from($("steps").children).map(x=>x.textContent).join("\n"):"",info,$("last-answer").textContent].filter((v,i,all)=>v&&all.indexOf(v)===i).join("\n\n").slice(0,4800);
    session.result=$("results").querySelector("a")?.getAttribute("href")?.match(/^\/studio\/([a-f0-9-]{36})\.mp4$/)?.[1];
    const fresh=info!==session.lastInfo;session.lastInfo=info;
-   const note=fresh&&!listening&&info&&info.length<800?info.slice(0,260):"";
+   const note=listening&&caption?caption.slice(-160):fresh&&!listening&&info&&info.length<800?info.slice(0,260):"";
    const state={status,caption,detail,note,motion:session.motion,cancelMotion:session.cancelMotion,activity:working&&!recording?info.slice(0,45):"",files:!!session.result,token:session.token,expand:!!session.expand};session.expand=false;session.motion=null;session.cancelMotion=false;
    const r=await request("/api/pilot-widget",{op:"sync",key,state});
    if(session!==widgetSession)return;
    for(const event of r.events){
     if(event.op==="closed"||event.op==="stop"){pilotPanel.close();dropWidget();return}
-    if(event.op==="moved"){$("action-info").textContent=event.text;continue}
+    if(event.op==="moved"){if(byVoice&&!recording&&!working&&!plan&&/^Pointer at/.test(event.text))pilotReply("Done.");else $("action-info").textContent=event.text;continue}
     if(event.op==="tools"&&window.chooseVideo){if(!working)window.chooseVideo().catch(e=>$("action-info").textContent=e.message);continue}
     if(event.op==="tools"){pilotPanel.classList.remove("native-badge");$("pilot-tools").open=true;window.focus()}
     if(event.op==="typing"){hush();if(recording?.pilot)recording.finish(true)}

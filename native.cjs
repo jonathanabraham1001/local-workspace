@@ -3,7 +3,7 @@ const fs=require("fs"),path=require("path"),{spawn}=require("child_process"),{ra
 const apps={Chrome:"Google/Chrome/Application/chrome.exe",Brave:"BraveSoftware/Brave-Browser/Application/brave.exe",Edge:"Microsoft/Edge/Application/msedge.exe",Firefox:"Mozilla Firefox/firefox.exe"};
 const packages={chrome:"Google.Chrome","google chrome":"Google.Chrome",brave:"Brave.Brave",vlc:"VideoLAN.VLC",blender:"BlenderFoundation.Blender",firefox:"Mozilla.Firefox","vs code":"Microsoft.VisualStudioCode","visual studio code":"Microsoft.VisualStudioCode","7-zip":"7zip.7zip",git:"Git.Git",obs:"OBSProject.OBSStudio"};
 function parse(input){
- const s=input.trim().replace(/[.!?]+$/,"").replace(/^(?:hey )?(?:ally|ali|pilot)[, ]+/i,"").replace(/^(?:(?:can|could|would|will) you )?(?:please )?/i,"").replace(/(?: for me| please)$/i,"");
+ const s=input.trim().replace(/[.!?]+$/,"").replace(/^(?:hey )?(?:ally|ali|pilot)[, ]+/i,"").replace(/^(?:(?:can|could|would|will) you )?(?:please[, ]+)?/i,"").replace(/(?:[, ]+(?:for me|please))+$/i,"");
  const install=s.match(/^install (.+)$/i);
  if(install){
   const name=install[1],id=Object.hasOwn(packages,name.toLowerCase())?packages[name.toLowerCase()]:/^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i.test(name)?name:null;

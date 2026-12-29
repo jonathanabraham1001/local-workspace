@@ -13,7 +13,7 @@ const {parse,route}=require("./native.cjs");
 cp.spawn=old;
 test("regular launches, isolated tasks and prompt boundaries",async t=>{
  t.mock.method(fs,"existsSync",()=>true);
- for(const text of ["Open Google Chrome.","Open the browser","Could you please open my Google browser for me?","Open a web browser"])assert.deepEqual(parse(text),{app:"Chrome"});
+ for(const text of ["Open Google Chrome for me, please.","Open Google Chrome for me please.","Please, open Google Chrome.","Open the browser","Could you please open my Google browser for me?","Open a web browser"])assert.deepEqual(parse(text),{app:"Chrome"});
  for(const text of ["Open isolated Chrome","Do not open Chrome","Open browser then type hello","Open Brave and delete files"])assert.equal(parse(text),undefined);
  for(const text of ["Open Brave","Open browser"]){await route({text});assert.deepEqual(calls.at(-1).args,[])}
  assert.match(calls[0].file,/brave.exe$/);assert.match(calls[1].file,/chrome.exe$/);

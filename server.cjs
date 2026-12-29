@@ -820,7 +820,7 @@ const app = http.createServer(async (req, res) => {
         if (!fs.existsSync(exe) || !fs.existsSync(model)) throw Error("Local Whisper missing. Run Install-Voice.ps1 from the app folder.");
         const vad=path.join(dir,"silero.bin"),turbo=path.join(dir,"turbo.bin");
         const decode=(weights,detect)=>new Promise((resolve,reject) => {
-          const worker = spawn(exe,["-m",weights,"-f","-","-otxt","-of","-",...(detect?["--vad","-vm",vad,"-vt","0.35","-vspd","160"]:[]),"-nt","-np","-t","5",...(body.pilot&&!body.partial?["--suppress-nst","--prompt","App names: Google Chrome, Microsoft Edge, Firefox, Blender, Paint, CapCut, Calculator."]:[]),"-bs",body.partial?"1":"2","-bo",body.partial?"1":"2"],{windowsHide:true,timeout:45000});
+          const worker = spawn(exe,["-m",weights,"-f","-","-otxt","-of","-",...(detect?["--vad","-vm",vad,"-vt","0.35","-vspd","160"]:[]),"-nt","-np","-t","5",...(body.pilot&&!body.partial?["--suppress-nst","--prompt","App names: Google Chrome, Brave, Gmail, Microsoft Edge, Firefox, Blender, Paint, CapCut, Calculator."]:[]),"-bs",body.partial?"1":"2","-bo",body.partial?"1":"2"],{windowsHide:true,timeout:45000});
           let output = "";
           worker.stdout.setEncoding("utf8");
           worker.stdout.on("data", chunk => output += chunk);
