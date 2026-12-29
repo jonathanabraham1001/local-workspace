@@ -357,9 +357,17 @@ function desktopStep(target,session,step){
   return JSON.parse(worker.stdout);
 }
 const caution=/\b(delete|remove|erase|reset|overwrite|replace|send|post|publish|upload|share|submit|sign.?in|log.?in|account|secret|deploy|pay|buy|order|charge|subscribe|billing|install|uninstall|allow|grant|confirm|transfer|purchase|quit|close|run|execute|discard|export|save|connect|sync)\b/i;
+async function deliver(target,session,plan){
+  plan.controller=new AbortController();
+  const result=await require("node:util").promisify(require("node:child_process").execFile)(process.execPath,[integrations.DESKTOP_SCRIPT,target.operation],{
+    windowsHide:true,timeout:28000,signal:plan.controller.signal,maxBuffer:4000000,
+    env:{...process.env,LOCAL_WORKSPACE_DESKTOP_TARGET:JSON.stringify({...target,adaptive:true}),LOCAL_WORKSPACE_DESKTOP_SESSION:session}
+  }).catch(()=>{throw Error("Stopped. Window or control changed, or delivery could not be verified. Check the app before retrying.")});
+  return JSON.parse(result.stdout);
+}
 async function computer(body){
   if(body.step==="list")return {windows:listApps()};
-  if(body.step==="cancel"){computerPlans.delete(body.id);return {cancelled:true}}
+  if(body.step==="cancel"){computerPlans.get(body.id)?.controller?.abort();computerPlans.delete(body.id);return {cancelled:true}}
   if(active)throw Error("Wait for the current task to finish.");
   if(body.step==="launch"&&body.approved===true){
     const previous=body.program==="Calculator"?listApps().map(w=>w.windowId):null;
@@ -383,10 +391,16 @@ async function computer(body){
     computerPlans.set(key,{actions,next:0,until:Date.now()+120000});
     return {id:key,actions:actions.map(x=>x.description)};
   }
-  if(body.step==="frame"&&body.approved===true){
+  if(["frame","shared-frame"].includes(body.step)&&body.approved===true){
+    let frame;
+    if(body.step==="shared-frame"){
+      if(!body.review||typeof body.image!=="string"||body.image.length>1300000||!/^\/9j\/[a-zA-Z0-9+/]+=*$/.test(body.image))throw Error("Expected a reduced JPEG screen frame.");
+      frame={image:body.image};
+    }else{
     const target=listApps().find(w=>w.app===body.app&&w.title===body.title&&w.windowId===body.windowId&&w.instance===body.instance);
     if(!target)throw Error("Window changed. Select it again.");
-    const frame=desktopStep(target,"ally-"+id(),"frame");
+    frame=desktopStep(target,"ally-"+id(),"frame");
+    }
     if(!body.review)return frame;
     const model="qwen3.5:4b";
     if(!await modelHealth(model))throw Error("Install Qwen 3.5 4B to review snapshots.");
@@ -394,7 +408,7 @@ async function computer(body){
     const review=await response.json();
     if(!review.message?.content)throw Error("Local vision review unavailable.");
     state.rewrites||=[];state.rewrites.push({model,tokens:{input:review.prompt_eval_count||0,output:review.eval_count||0}});save();
-    return {...frame,summary:review.message.content};
+    return body.step==="shared-frame"?{summary:review.message.content}:{...frame,summary:review.message.content};
   }
   if(body.step==="execute"){
     const plan=computerPlans.get(body.id);
@@ -403,10 +417,20 @@ async function computer(body){
     if(target.review && body.confirm!==true)return {pause:true,reason:target.description};
     plan.busy=true;
     try{
-      const result=desktopStep(target,body.id+"-"+plan.next,target.operation);
+      const result=await deliver(target,body.id+"-"+plan.next+"-"+(plan.attempt||0),plan);
+      if(!computerPlans.has(body.id))throw Error("Cancelled");
+      if(result.waiting||result.empty){
+        if(result.empty&&plan.retyped)throw Error("Field still empty. Stopped to avoid duplicate input.");
+        if(result.empty){plan.retyped=true;target.fixId=result.fixId}
+        plan.attempt=(plan.attempt||0)+1;
+        if(plan.attempt>4)throw Error("The approved control did not stabilize. Stopped without repeating clicks.");
+        return {retry:true,reason:result.empty?"Rejected text · restoring the same blank field directly":"Control moved or is not ready · locating it again",attempt:plan.attempt};
+      }
+      if(result.mismatch)throw Error("Text differs from the approved input. Stopped without overwriting it.");
+      plan.attempt=0;plan.retyped=false;
       plan.next++;
       if(plan.next===plan.actions.length)computerPlans.delete(body.id);
-      return {next:plan.next,after:result.after?.visibleText?.slice(0,4)||[],done:plan.next===plan.actions.length};
+      return {next:plan.next,overlay:result.overlay,evidence:result.evidence,after:result.after?.visibleText?.slice(0,4)||[],done:plan.next===plan.actions.length};
     } catch(e){computerPlans.delete(body.id);throw e}
     finally{plan.busy=false;}
   }
@@ -423,10 +447,13 @@ async function computer(body){
   const direct=[];
   const clauses=task.split(/(?:,?\s+then\s+|\s+and\s+|;\s*)/i);
   for(const clause of clauses){
-    const typed=clause.match(/^\s*type\s+["“]([^"”]+)["”]\s+(?:in|into)\s+(.+?)\s*[.!]?$/i);
+    let typed=clause.match(/^\s*type\s+["“]([^"”]+)["”]\s+(?:in|into)\s+(.+?)\s*[.!]?$/i);
+    const spoken=clause.match(/^\s*type\s+(.+?)\s+(?:in|into)\s+(?:the )?(.+?)\s*[.!]?$/i);
     const clicked=clause.match(/^\s*(?:click|press)\s+(.+?)\s*[.!]?$/i);
+    typed ||= spoken;
     if(!typed&&!clicked)break;
     const index=controls.findIndex(c=>c.operation===(typed?"type":"click")&&normalize(c.name)===normalize(typed?typed[2]:clicked[1]));
+    if(index<0&&clicked&&direct.length&&clicked[1].length<70){const name=clicked[1].trim();controls.push({operation:"click",name});direct.push({index:controls.length-1,text:""});continue}
     if(index<0)break;
     direct.push({index,text:typed?typed[1]:""});
   }
@@ -447,9 +474,10 @@ async function computer(body){
     if(control.operation==="click"){target.button=control.name;target.description="Click “"+control.name+"”"}
     else{
       if(!text||text.length>140||!task.includes(text))throw Error("Put the exact text to type in quotes.");
-      target.field=control.name;target.text=text;target.valueHash=control.valueHash;
+      target.repair=body.repair===true;target.field=control.name;target.text=text;target.valueHash=control.valueHash;
       target.description="Type “"+text+"” in “"+control.name+"”";
     }
+    if(target.repair&&!control.existing)target.description+=" · repair blank field once";
     if(control.existing)target.description+=" (contains text, typing may append)";
     target.review=!!control.existing||caution.test(control.name)||caution.test(title)||/purchase|payment|banking|authorize|login|password|log in|sign in|credential|deploy|billing|checkout/i.test(task)||/terminal|cmd\.exe|powershell_ise|explorer\.exe/i.test(app)||(!/^[\x20-\x7e]+$/.test(control.name));
     return target;

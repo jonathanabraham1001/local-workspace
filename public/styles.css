@@ -1210,3 +1210,5 @@ select option{background:#282729;color:white}
 #second-app{width:100%;margin:3px 0 6px}#switch-tip{color:#86dbb7}
 
 #voice-auto{display:flex;align-items:center;gap:7px;color:#b3cebf;font-size:13px;margin:10px 0}#speech-plan{width:auto;accent-color:#55d69b}#steps .current-step{color:#fff;background:#20523b;border-radius:6px;padding:4px}#steps li{margin-block:5px}#close-session{color:#76deb5}
+
+#screen-view{width:100%;max-height:240px;background:#080b09;border-radius:12px;margin:7px 0}#share-pixels{color:#7be4ae}

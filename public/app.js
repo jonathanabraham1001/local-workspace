@@ -1014,7 +1014,7 @@ const help={
 };
 function lockPilot(value){
  working=value;
- for(const el of pilotPanel.querySelectorAll("#pilot-modes button,#windows,#clip,#app-task,#talk-pilot,#observe select,#observe button,#observe input,#inspect,#execute"))el.disabled=value;
+ for(const el of pilotPanel.querySelectorAll("#pilot-modes button,#windows,#clip,#app-task,#talk-pilot,#observe select,#observe button:not(#share-pixels),#observe input,#inspect,#execute"))el.disabled=value;
  $("halt").hidden=!value;
 }
 let followUp=null;
@@ -1031,10 +1031,12 @@ function switchPilot(mode){
  $("pilot-help").textContent=help[mode][0];$("app-task").placeholder=help[mode][1];
 }
 $("pilot-modes").onclick=e=>{if(e.target.dataset.kind)switchPilot(e.target.dataset.kind)};
+$("repair-field").onchange=resetPlan;
 $("app-task").oninput=resetPlan;
 $("clip").onchange=resetPlan;
 $("windows").onchange=()=>{resetPlan();clearFrame()};
 function stopPilot(){
+ stopScreen();
  followUp=null;if(recording?.pilot)return recording.finish(true);cancelled=true;renderController?.abort();
  if(plan?.actions && kindPilot==="desktop")request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});
  $("action-info").textContent="Stopped. A step already in progress may finish.";
@@ -1076,7 +1078,7 @@ $("inspect").onclick=async()=>{
  $("action-info").textContent="Planning on this PC…";
  try{
   const model=$("composer-model").value==="auto"?automatic("desktop"):selectedModel;
-  plan=kindPilot==="desktop"?await request("/api/computer",{...w,step:"plan",task,approved:true,model}):await request("/api/studio",{step:"prepare",kind:kindPilot,task,model});
+  plan=kindPilot==="desktop"?await request("/api/computer",{...w,step:"plan",task,approved:true,model,repair:$("repair-field").checked}):await request("/api/studio",{step:"prepare",kind:kindPilot,task,model});
   if(cancelled||!$("computer").open)return;
   plan.next=0;
   const c=plan.cfg;
@@ -1094,6 +1096,7 @@ $("execute").onclick=async()=>{
  const info=$("action-info");
  try{
   if(plan.ops){await runWorkflow(plan.ops)}else if(plan.actions){
+   if($("live-frame").checked&&!plan.next)await showFrame(false);
    while(!cancelled&&plan.next<plan.actions.length){
     const action=plan.actions[plan.next];
     if(action.review&&!plan.confirm){
@@ -1102,8 +1105,9 @@ $("execute").onclick=async()=>{
     }
     info.textContent="Step "+(plan.next+1)+" of "+plan.actions.length+" · "+action.description;
     const result=await request("/api/computer",{step:"execute",id:plan.id,next:plan.next,approved:true,confirm:!!plan.confirm});
+    if(result.retry){info.textContent=result.reason+" ("+result.attempt+"/4)";$("steps").children[plan.next].dataset.recovery=result.reason;await new Promise(r=>setTimeout(r,750));continue}
     if(result.pause)throw Error("Review this action again.");
-    const completed=$("steps").children[plan.next];completed.className="done";if(result.after.length)completed.append(" → "+result.after.join(" · "));
+    const completed=$("steps").children[plan.next];completed.className="done";if(completed.dataset.recovery)completed.append(" · Recovered");if(result.evidence)completed.append(" · "+result.evidence);if(result.after.length)completed.append(" → "+result.after.join(" · "));
     plan.next=result.next;plan.confirm=false;
     if(cancelled)return;
     info.textContent=result.done?"Sequence delivered. "+result.after.join(" · "):"Checking the next control…";
@@ -1189,7 +1193,7 @@ $("float-pilot").onclick=async()=>{
  },{once:true});
  }catch(e){$("action-info").textContent=e.message}
 };
-function clearFrame(){$("observed").textContent="";$("frame").removeAttribute("src");$("frame").hidden=true;$("live-frame").checked=false}
+function clearFrame(){stopScreen();$("observed").textContent="";$("frame").removeAttribute("src");$("frame").hidden=true;$("live-frame").checked=false}
 async function showFrame(review){
  const target=windows[$("windows").value];
  if(!target)throw Error("Choose a window first.");
@@ -1360,7 +1364,7 @@ async function runWorkflow(ops){
      if(cancelled)return;
      info.textContent="Calculator · "+description;
      report=await request("/api/computer",{step:"execute",id:sequence.id,next,approved:true});
-     if(report.pause)throw Error("Calculator stopped for review.");
+     if(report.retry)throw Error("Calculator control moved. Please restart the calculation.");if(report.pause)throw Error("Calculator stopped for review.");
     }
     if(!report.after.some(t=>t.replaceAll(",","").replaceAll("−","-").trim()==="Display is "+item.expected))throw Error("Could not confirm the Calculator display. Check the window.");
     result={status:"Verified "+item.expected};
@@ -1375,3 +1379,39 @@ async function runWorkflow(ops){
  }
  if(!cancelled)info.textContent=id?"Finished · Private browser closes automatically after 15 minutes.":ops.some(o=>o.op==="math")?"Calculator result verified.":"Launch requested. Refresh apps to select a window.";
 }
+
+
+let screenGeneration=0;
+function stopScreen(){
+ const view=$("screen-view");screenGeneration++;
+ view.srcObject?.getTracks().forEach(t=>t.stop());view.srcObject=null;view.hidden=true;
+ $("read-pixels").hidden=true;$("share-pixels").textContent="Show screen";
+}
+$("share-pixels").onclick=async()=>{
+ const view=$("screen-view");
+ if(view.srcObject)return stopScreen();
+ const generation=++screenGeneration;
+ try{
+  const stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:8,max:12}},audio:false,selfBrowserSurface:"exclude"});
+  if(!pilotPanel.open||generation!==screenGeneration){stream.getTracks().forEach(t=>t.stop());return}
+  stream.getVideoTracks()[0].onended=stopScreen;
+  view.srcObject=stream;view.hidden=false;view.muted=true;await view.play();
+  $("share-pixels").textContent="Stop screen";$("read-pixels").hidden=false;
+  $("observed").textContent="Live local preview · Only Ask local vision sends a frame to local Qwen. Actions stay in the approved app.";
+ }catch(e){stopScreen();$("observed").textContent="Screen preview unavailable. Choose a window or use Review window."}
+};
+$("read-pixels").onclick=async()=>{
+ const view=$("screen-view"),generation=screenGeneration;
+ const canvas=document.createElement("canvas");
+ if(!view.videoWidth)return;
+ const scale=Math.min(1,1280/view.videoWidth,900/view.videoHeight);
+ canvas.width=Math.round(view.videoWidth*scale);canvas.height=Math.round(view.videoHeight*scale);
+ canvas.getContext("2d").drawImage(view,0,0,canvas.width,canvas.height);
+ const image=canvas.toDataURL("image/jpeg",.76).split(",")[1];
+ $("observed").textContent="Reading one frame locally…";$("read-pixels").disabled=true;
+ try{
+   const r=await request("/api/computer",{step:"shared-frame",image,review:true,approved:true,task:$("app-task").value||"Describe the visible workspace."});
+   if(generation===screenGeneration)$("observed").textContent="Visual estimate · "+r.summary;
+ }catch(e){if(generation===screenGeneration)$("observed").textContent=e.message}
+ finally{$("read-pixels").disabled=working}
+};

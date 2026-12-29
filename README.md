@@ -12,6 +12,15 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
+## Pilot 0.10 · Observe and recover
+
+1. Open the compass, select a visible application, and keep it unobstructed. Use **Float** to put Pilot alongside it. Choose **Observe window before and after actions** for snapshots. Avoid sensitive windows and keep the pointer free.
+2. Click the microphone and give one instruction such as “Type Aurora in Title, then click Preview, then click Next.” Check the transcript, target and exact steps before approving. Pilot checks the process and window again, hovers the real pointer, and rechecks the control. Some apps receive the final action through Windows accessibility APIs.
+3. If a named button arrives late or moves, Pilot can locate it again up to four times. **Repair rejected text** is opt-in. After a verified rejection the same identified, still-empty field can be set directly once. An ambiguous outcome stops the sequence. There is no automatic repeat of an uncertain click. Sensitive actions can require a second approval. Keep credentials and financial tasks out of automation.
+4. **Show screen** opens the system picker for a live local preview. Prefer sharing a single nonsensitive window. **Ask local vision** passes one reduced frame to local Qwen 3.5 4B. Its answer is advisory and never grants permission to click. **Stop screen** or closing Pilot ends capture. Stop cancels queued work but cannot undo actions already delivered.
+
+This is bounded automation. Controls without accessible names, arbitrary drawing canvases, new dialogs and unsupported workflows may require manual intervention. A reported text change is evidence of a change, not proof that the entire goal succeeded.
+
 ## Voice workflows
 
 Open the compass beside your profile, choose **Windows app**, and click the microphone. Speak a command and pause for two seconds. The local transcript becomes a proposed plan. Review it before running. Uncheck **Plan when I finish speaking** for manual dictation. Click **Float** to keep Pilot in view. Stop cancels queued steps. An in-flight step can finish.
