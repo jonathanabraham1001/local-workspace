@@ -8,7 +8,7 @@ const session = process.env.LOCAL_WORKSPACE_DESKTOP_SESSION;
 if (!target.app || !target.title || !session || !/^[a-z0-9-]+$/.test(session)) throw Error("No desktop target approved in this workspace run.");
 const operation = target.operation === "type" ? "type" : "click";
 function invoke(args, input) {
-  const result = spawnSync(executable, [...args, "--session", session], { encoding: "utf8", windowsHide: true, input });
+  const result = spawnSync(executable, [...args, "--session", session], { encoding: "utf8", windowsHide: true, timeout:12000,maxBuffer:24000000,input });
   if (result.error) throw result.error;
   const parsed = JSON.parse(result.stdout);
   if (!parsed.ok || result.status !== 0) throw Error(operation === "type" ? "Agent Desktop keyboard operation failed." : JSON.stringify(parsed));
@@ -42,10 +42,17 @@ function claimAction() {
   catch { throw Error("This one-time desktop approval has already been consumed."); }
 }
 const action = process.argv[2];
-if(action==="controls"){
+if(action==="frame"){
+ const snap=snapshot();
+ if(flatten(snap.tree).some(n=>n.is_password||/password|private key|api key|credit card|passcode|access token/i.test(n.name||"")))throw Error("Private window");
+ const image=invoke(["screenshot","--window-id",snap.window.id]);
+ snapshot();
+ if(!image.data?.startsWith("iVBOR"))throw Error("Invalid PNG");
+ console.log(JSON.stringify({image:image.data,labels:flatten(snap.tree).filter(n=>n.role==="statictext"&&n.name).map(n=>n.name.slice(0,180)).slice(0,6)}));
+}else if(action==="controls"){
   const current=snapshot();
   const all=flatten(current.tree).filter(n=>n.name && n.name.length<=140 && !/password|secret|token|api key|credit card|passcode/i.test(n.name) && !n.is_password);
-  const controls=all.filter(n=>n.role==="button"&&n.bounds || n.ref_id&&n.available_actions?.some(a=>a==="TypeText"||a==="SetValue")).map(n=>({operation:n.role==="button"?"click":"type",name:n.name}));
+  const controls=all.filter(n=>n.role==="button"&&n.bounds || n.ref_id&&n.available_actions?.some(a=>a==="TypeText"||a==="SetValue")).map(n=>({operation:n.role==="button"?"click":"type",name:n.name,...(n.role!=="button"?{existing:!!n.value,valueHash:require("node:crypto").createHash("sha256").update(String(n.value??"")).digest("hex")}:{})}));
   console.log(JSON.stringify({windowId:current.window.id,controls:controls.filter(c=>controls.filter(x=>x.operation===c.operation&&x.name===c.name).length===1).slice(0,80)}));
 } else if (action === "snapshot" || action === "verify") {
   console.log(JSON.stringify(observe(), null, 2));
@@ -56,10 +63,11 @@ if(action==="controls"){
   const focused = snapshot();
   if (focused.window.id !== before.window.id) throw Error("Window changed before input.");
   const control = controlFrom(focused);
+  if(operation==="type"&&target.valueHash&&target.valueHash!==require("node:crypto").createHash("sha256").update(String(control.value??"")).digest("hex"))throw Error("Field changed since review.");
   claimAction();
   if (operation === "click" && target.windowId != null) {
     if(!control.ref_id)throw Error("No stable accessibility reference.");
-    const result=invoke(["click",control.ref_id]);
+    const result=invoke(["--headed","click",control.ref_id]);
     console.log(JSON.stringify({delivery:result,after:observe()}));
   } else if (operation === "click") {
     const { x, y, width, height } = control.bounds;

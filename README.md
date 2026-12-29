@@ -1,6 +1,6 @@
 # Code Ally
 
-**[Install Code Ally for Windows](https://github.com/frequently-svg/local-workspace/releases/latest/download/Code-Ally-Setup.exe)** · **[Download ZIP](https://github.com/frequently-svg/local-workspace/releases/latest/download/Code-Ally-Windows.zip)** · [Releases and checksums](https://github.com/frequently-svg/local-workspace/releases)
+**[Install Code Ally for Windows](https://github.com/jonathanabraham1001/local-workspace/releases/latest/download/Code-Ally-Setup.exe)** · **[Download ZIP](https://github.com/jonathanabraham1001/local-workspace/releases/latest/download/Code-Ally-Windows.zip)** · [Releases and checksums](https://github.com/jonathanabraham1001/local-workspace/releases)
 
 Download **Code-Ally-Setup.exe**, open it and read the prompts. This unsigned Windows installer extracts its bundled source, asks before installing dependencies and creates a desktop shortcut. Windows may warn about an unknown publisher. Check the release SHA-256 before running. For the source ZIP instead, follow these steps.
 
@@ -12,7 +12,17 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
-## Ally Pilot · 0.8
+## Workspace controls · 0.9
+
+Drag either divider or focus it and use the arrow keys. Double-click to reset. Preview hides the right panel and ⇄ swaps the sides. Drag projects or chats within their group to change the order. Drop supported documents onto the composer to attach them. Right-click a row or use ••• for actions.
+
+The wand proposes a structured brief. Review it before sending. Choose **Shorten original** for a compact draft instead. A bare domain asks for clarification without opening the site.
+
+## Ally Pilot · 0.9
+
+Use **Float** to keep the task visible. Dictation produces a draft for review. To work across two windows, choose both and separate their tasks with “then switch apps”. For example, “Type "Sun" in Title, then click Preview, then switch apps, type "Moon" in Title, then click Next.” Review each window separately. Explicit button and typing instructions can run without inference. Existing field contents require an extra approval.
+
+**Review window** sends a screenshot of the selected window to local Qwen 3.5 4B. Install that model first. Treat its interpretation as an estimate. After-step snapshots are optional. Never select windows with personal information or credentials. **Open Blender** starts a new instance with factory settings and automatic script execution disabled.
 
 Click the compass beside your profile. A task stays on your computer. Use a disposable project and review the plan before approving it.
 

@@ -1,5 +1,6 @@
 "use strict";
-const $ = id => document.getElementById(id);
+const pilotPanel=document.getElementById("computer");
+const $ = id => document.getElementById(id)|| (id==="computer"?pilotPanel:pilotPanel.querySelector("#"+CSS.escape(id)));
 const demoPrompt = "In index.html, use the edit tool to replace exact text Make time for what matters. with Plan your day with clarity. and exact text Get started with Plan today. In styles.css replace exact text --accent:#477a67; with --accent:#376da3;. Do not invent old strings. Make these three exact edits, then run node --test page.test.cjs and git diff -- index.html styles.css. Report actual results. Do not edit tests.";
 let data = null;
 let selectedProject = localStorage.getItem("workspace-project");
@@ -84,7 +85,7 @@ function row(item,nested=false) {
   const key = folder ? "project" : "chat";
   const active = item.id === (folder ? selectedProject : selectedChat);
   const label = html(folder ? item.name : item.title);
-  return '<div class="entry '+(active?'current ':'')+(nested?'nested':'')+'"><button title="'+label+'" data-'+key+'="'+html(item.id)+'" '+(folder?'aria-expanded="'+expanded.has(item.id)+'"':'')+'>'+(folder?icon(expanded.has(item.id)?"open":"folder"):"")+'<span>'+label+'</span></button><button class="more" aria-label="Options for '+label+'" data-kind="'+key+'" data-id="'+html(item.id)+'">•••</button></div>';
+  return '<div draggable="true" class="entry '+(active?'current ':'')+(nested?'nested':'')+'"><button title="'+label+'" data-'+key+'="'+html(item.id)+'" '+(folder?'aria-expanded="'+expanded.has(item.id)+'"':'')+'>'+(folder?icon(expanded.has(item.id)?"open":"folder"):"")+'<span>'+label+'</span></button><button class="more" aria-label="Options for '+label+'" data-kind="'+key+'" data-id="'+html(item.id)+'">•••</button></div>';
 }
 function renderSidebar() {
   $("pin-chat").textContent = chat()?.pinned ? "Unpin" : "Pin";
@@ -96,6 +97,11 @@ function renderSidebar() {
   const matches = text => text.toLowerCase().includes(q);
   const chats = data.chats.slice().sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||Date.parse(b.runs.at(-1)?.startedAt || b.createdAt)-Date.parse(a.runs.at(-1)?.startedAt || a.createdAt));
   const projects = data.projects.filter(p=>p.kind!=="chat");
+  for(const [kind,rows] of [["project",projects],["chat",chats]]){
+    const order=JSON.parse(localStorage.getItem("order-"+kind)||"[]");
+    const ranks=new Map(order.map((key,i)=>[key,i]));
+    rows.sort((x,y)=>(ranks.get(x.id)??-1)-(ranks.get(y.id)??-1));
+  }
   function group(p) {
     const children = chats.filter(c=>c.projectId===p.id && matches(c.title));
     if (!matches(p.name) && !children.length) return "";
@@ -346,6 +352,12 @@ collapse(localStorage.getItem("ally-compact")==="true");
 $("sidebar-toggle").onclick=()=>collapse(!document.body.classList.contains("compact"));
 function remember(){localStorage.setItem("ally-folders",JSON.stringify([...expanded]));}
 const menu=$("row-menu");
+function dismissMenu(){if(menu.matches(":popover-open"))menu.hidePopover()}
+document.addEventListener("pointerdown",e=>{if(!menu.contains(e.target))dismissMenu()},true);
+document.addEventListener("keydown",e=>{if(e.key==="Escape")dismissMenu()});
+window.addEventListener("blur",dismissMenu);
+window.addEventListener("resize",dismissMenu);
+$("library").addEventListener("scroll",dismissMenu,true);
 let target,kind,action;
 $("library").onclick=e=>{
   const btn=e.target.closest("button"); if(!btn)return;
@@ -366,7 +378,6 @@ $("library").onclick=e=>{
     if(expanded.has(d.project)) expanded.delete(d.project); else expanded.add(d.project);
     remember();select(d.project);
   } else if(d.chat){ const item=data.chats.find(c=>c.id===d.chat);$("search").value="";select(item.projectId,item.id); }
-  if(key && e.detail===1) $("library").querySelector('[data-id="'+CSS.escape(key)+'"]')?.click();
 };
 function shareItems(items,title) {
   $("share").querySelector("h2").textContent="Share "+title;
@@ -399,14 +410,16 @@ $("manage-save").onclick=async()=>{
     $("manage").close();await refreshData();
   } catch(e){$("manage-hint").textContent=e.message;}
 };
-$("improve").onclick=async()=>{
+$("improve").onclick=()=>rewriteDraft(true);
+$("compact-draft").onclick=()=>{$("draft").close();rewriteDraft(false)};
+async function rewriteDraft(structured){
   const prompt=$("prompt").value.trim(); if(!prompt || busy || recording || data.activeRun)return;
   busy=true;notice="Improving locally…";render();
   const current=selectedChat;
   try {
-    const {draft}=await request("/api/improve",{prompt,model:$("composer-model").value==="auto"?automatic(routeFor(prompt)):selectedModel});
+    const {draft}=await request("/api/improve",{prompt,structured,model:$("composer-model").value==="auto"?automatic(routeFor(prompt)):selectedModel});
     notice="";if(current!==selectedChat)return;
-    $("draft-length").textContent=draft===prompt?"Already concise. No safe reduction found.":prompt.length+" → "+draft.length+" characters · Review before using";$("suggestion").value=draft;$("draft").showModal();
+    $("draft-length").textContent=draft===prompt?"Kept the original. No reliable rewrite found.":prompt.length+" → "+draft.length+" characters · Review before using";$("suggestion").value=draft;$("draft").showModal();
   } catch(e){notice=e.message;}
   finally{busy=false;await refreshData();}
 };
@@ -708,12 +721,14 @@ function wav(samples) {
 }
 let recording = null;
 $("cancel-voice").onclick = () => recording?.finish(true);
-$("voice").onclick = async () => {
+$("voice").onclick = () => dictate(false);
+async function dictate(pilot){
   if (recording) return recording.finish(false);
-  if (!chat() || data?.activeRun) {notice="Choose an idle chat before dictating.";render();return;}
-  const field = $("prompt"), before = field.value, chatId = selectedChat;
+  if ((!pilot&&!chat()) || data?.activeRun) {notice="Choose an idle chat before dictating.";render();return;}
+  const field = pilot?$("app-task"):$("prompt"), before = field.value, chatId = selectedChat;
   const session = {finish:()=>{}, stopped:false};
   recording = session;
+  if(pilot){resetPlan();lockPilot(true);$("talk-pilot").disabled=false;$("talk-pilot").textContent="Stop mic";$("action-info").textContent="Listening…";session.pilot=true;}
   $("voice").disabled = true;
   field.readOnly = true;
   notice = "Requesting microphone…";
@@ -730,6 +745,7 @@ $("voice").onclick = async () => {
   function reset() {
     if (recording !== session) return;
     recording = null;
+    if(pilot){lockPilot(false);$("talk-pilot").innerHTML=icon("mic");$("action-info").textContent=notice;}
     $("voice-strip").hidden = true;
     field.readOnly = false;
     $("voice").disabled = false;
@@ -997,45 +1013,58 @@ const help={
 };
 function lockPilot(value){
  working=value;
- for(const el of document.querySelectorAll("#pilot-modes button,#windows,#clip,#app-task,#inspect,#execute"))el.disabled=value;
+ for(const el of pilotPanel.querySelectorAll("#pilot-modes button,#windows,#clip,#app-task,#talk-pilot,#observe select,#observe button,#observe input,#inspect,#execute"))el.disabled=value;
  $("halt").hidden=!value;
 }
+let followUp=null;
+$("second-app").onchange=()=>{resetPlan();$("switch-tip").hidden=!$("second-app").value};
 function resetPlan(){
- plan=null;$("execute").hidden=true;$("inspect").hidden=false;
+ followUp=null;$("halt").hidden=true;
+ if(plan?.actions)request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});plan=null;$("execute").hidden=true;$("inspect").hidden=false;
  $("steps").replaceChildren();$("action-info").textContent="";$("results").replaceChildren();
 }
 function switchPilot(mode){
- resetPlan();kindPilot=mode;
- for(const b of document.querySelectorAll("#pilot-modes button"))b.classList.toggle("chosen",b.dataset.kind===mode);
+ resetPlan();kindPilot=mode;$("observe").hidden=mode!=="desktop";clearFrame();
+ for(const b of pilotPanel.querySelectorAll("#pilot-modes button"))b.classList.toggle("chosen",b.dataset.kind===mode);
  $("windows").hidden=mode!=="desktop";$("clip").hidden=mode!=="video";
  $("pilot-help").textContent=help[mode][0];$("app-task").placeholder=help[mode][1];
 }
 $("pilot-modes").onclick=e=>{if(e.target.dataset.kind)switchPilot(e.target.dataset.kind)};
 $("app-task").oninput=resetPlan;
 $("clip").onchange=resetPlan;
-$("windows").onchange=resetPlan;
+$("windows").onchange=()=>{resetPlan();clearFrame()};
 function stopPilot(){
- cancelled=true;renderController?.abort();
+ followUp=null;if(recording?.pilot)return recording.finish(true);cancelled=true;renderController?.abort();
  if(plan && kindPilot==="desktop")request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});
  $("action-info").textContent="Stopped. A step already in progress may finish.";
  $("execute").hidden=true;$("inspect").hidden=false;
 }
 $("halt").onclick=stopPilot;
 $("computer-close").onclick=()=> $("computer").close();
-$("computer").onclose=()=>{if(working||plan)stopPilot();$("clip").value=""};
+$("computer").onclose=()=>{if(working||plan)stopPilot();clearFrame();if(floating)floating.close();$("clip").value=""};
 $("computer-btn").onclick=async()=>{
- if(working)return;
- switchPilot("desktop");$("computer").showModal();$("windows").replaceChildren();
+ if(floating){floating.focus();return}if(working||recording)return;
+ $("app-task").value="";switchPilot("desktop");if(!floating)$("computer").showModal();else floating.focus();await refreshApps();};
+async function refreshApps(){windows=[];$("second-app").replaceChildren();$("switch-tip").hidden=true;$("windows").replaceChildren();
  try{
   windows=(await request("/api/computer",{step:"list"})).windows;
+  $("second-app").replaceChildren(new Option("One app · add a second…",""),...windows.map((w,i)=>new Option(w.title+" · "+w.app,String(i))));
   $("windows").replaceChildren(new Option("Choose a window",""),...windows.map((w,i)=>new Option(w.title+" · "+w.app,String(i))));
  }catch(e){$("action-info").textContent=e.message}
 };
 $("inspect").onclick=async()=>{
- const w=windows[$("windows").value],task=$("app-task").value.trim(),file=$("clip").files[0];
+ let w=windows[$("windows").value],task=$("app-task").value.trim(),file=$("clip").files[0];
+ if(kindPilot==="desktop"&&/^(?:please )?(?:start|open|launch) blender[.!]?$/i.test(task))return $("launch-app").click();
+ if(kindPilot==="desktop"&&!$("second-app").value&&/then switch apps/i.test(task)){$("action-info").textContent="Choose a second app first.";return}
  if(!task||kindPilot==="desktop"&&!w){$("action-info").textContent=kindPilot==="desktop"?"Choose a window and describe the task.":"Describe your edit or animation first.";return;}
  if(kindPilot==="video"&&(!file||file.size>32*1024*1024)){$("action-info").textContent="Choose an MP4 up to 32 MB.";return;}
- resetPlan();cancelled=false;lockPilot(true);
+ resetPlan();cancelled=false;
+ if(kindPilot==="desktop"&&$("second-app").value){
+   const parts=task.split(/[,.; ]*then switch apps[,.:; ]*/i).map(t=>t.trim());
+   if(parts.length!==2||parts.some(t=>!t)||$("second-app").value===$("windows").value){$("action-info").textContent="Choose two different apps and separate instructions with “then switch apps”.";return}
+   followUp={index:$("second-app").value,task:parts[1]};task=parts[0];
+ }
+ lockPilot(true);
  $("action-info").textContent="Planning on this PC…";
  try{
   const model=$("composer-model").value==="auto"?automatic("desktop"):selectedModel;
@@ -1052,7 +1081,7 @@ $("inspect").onclick=async()=>{
  }catch(e){$("action-info").textContent=e.message}finally{lockPilot(false)}
 };
 $("execute").onclick=async()=>{
- if(!plan||working)return;
+ if(!plan||working||cancelled)return;
  lockPilot(true);$("execute").hidden=true;
  const info=$("action-info");
  try{
@@ -1066,10 +1095,12 @@ $("execute").onclick=async()=>{
     info.textContent="Step "+(plan.next+1)+" of "+plan.actions.length+" · "+action.description;
     const result=await request("/api/computer",{step:"execute",id:plan.id,next:plan.next,approved:true,confirm:!!plan.confirm});
     if(result.pause)throw Error("Review this action again.");
-    $("steps").children[plan.next].className="done";
+    const completed=$("steps").children[plan.next];completed.className="done";if(result.after.length)completed.append(" → "+result.after.join(" · "));
     plan.next=result.next;plan.confirm=false;
     if(cancelled)return;
     info.textContent=result.done?"Sequence delivered. "+result.after.join(" · "):"Checking the next control…";
+    if($("live-frame").checked)await showFrame(false);
+    if(cancelled)return;
     if(!result.done)await new Promise(r=>setTimeout(r,800));
    }
   }else{
@@ -1081,6 +1112,16 @@ $("execute").onclick=async()=>{
    for(const ext of result.scene?["mp4","blend"]:["mp4"]){
     const a=document.createElement("a");a.href="/studio/"+result.id+"."+ext;a.download="Ally."+ext;a.textContent="Download ."+ext;$("results").append(a);
    }
+  }
+  if(followUp&&!cancelled){
+    const next=followUp,history=$("steps").innerText;
+    followUp=null;plan=null;
+    $("windows").value=next.index;$("second-app").value="";$("switch-tip").hidden=true;
+    $("app-task").value=next.task;clearFrame();
+    await $("inspect").onclick();
+    $("observed").textContent="Previous window · "+history;
+    if(plan?.actions)$("execute").textContent="Approve second window";
+    return;
   }
   $("inspect").hidden=false;plan=null;
  }catch(e){if(!cancelled)info.textContent=e.message;$("inspect").hidden=false;plan=null;}
@@ -1117,3 +1158,143 @@ $("mic-devices").onclick=async()=>{
  }catch(e){$("mic-devices").textContent=e.message;}
 };
 $("microphone").onchange=()=>localStorage.setItem("ally-device",$("microphone").value);
+
+let floating;
+$("talk-pilot").innerHTML=icon("mic");
+$("talk-pilot").onclick=()=>dictate(true);
+$("float-pilot").onclick=async()=>{
+ if(floating){floating.close();return}if(working)return;
+ try{
+ const win=window.documentPictureInPicture?await documentPictureInPicture.requestWindow({width:425,height:590}):window.open("","_blank","popup,width=425,height=590");
+ if(!win)throw Error("Allow the local Pilot popup.");
+ floating=win;
+ win.document.title="Ally Pilot";win.addEventListener("keydown",e=>{if(e.key==="Escape"){if(working||plan)stopPilot();else win.close()}});
+ win.document.head.append(document.querySelector('link[rel=stylesheet]').cloneNode());
+ win.document.body.className="pilot-only";
+ win.document.body.append(pilotPanel);
+ pilotPanel.open=true;
+ $("float-pilot").textContent="Dock";
+ win.addEventListener("pagehide",()=>{
+ floating=null;
+ if(working||plan)stopPilot();
+ pilotPanel.open=false;document.body.append(pilotPanel);$("float-pilot").textContent="Float ↗";clearFrame();
+ },{once:true});
+ }catch(e){$("action-info").textContent=e.message}
+};
+function clearFrame(){$("observed").textContent="";$("frame").removeAttribute("src");$("frame").hidden=true;$("live-frame").checked=false}
+async function showFrame(review){
+ const target=windows[$("windows").value];
+ if(!target)throw Error("Choose a window first.");
+ const r=await request("/api/computer",{...target,step:"frame",approved:true,review,task:$("app-task").value||"Describe the current state."});
+ if(cancelled||!pilotPanel.open)return;
+ $("frame").src="data:image/png;base64,"+r.image;$("frame").hidden=false;
+ $("observed").textContent="Window text · "+(r.labels?.join(" · ")||"None reported");if(review)$("action-info").textContent="Visual estimate · "+r.summary;
+}
+$("look").onclick=async()=>{
+ cancelled=false;lockPilot(true);$("action-info").textContent="Checking this window locally with Qwen 3.5…";
+ try{await showFrame(true)}catch(e){$("action-info").textContent=e.message}finally{lockPilot(false)}
+};
+$("reload-apps").onclick=()=>{switchPilot("desktop");refreshApps()};
+$("launch-app").onclick=async()=>{
+ if(!confirm("Launch Blender with factory settings and auto-execution disabled?"))return;
+ try{await request("/api/computer",{step:"launch",program:"Blender",approved:true});$("action-info").textContent="Opening Blender. Refresh apps when ready."}catch(e){$("action-info").textContent=e.message}
+};
+
+{
+ const library=$("library"), composer=document.querySelector(".composer-wrap");
+ let drag,marked;
+ const clear=()=>{marked?.classList.remove("above","below");marked=null};
+ library.addEventListener("dragstart",e=>{
+  const row=e.target.closest(".entry");
+  if(!row)return;
+  const {kind,id}=row.querySelector(".more").dataset;
+  drag={kind,id,group:row.parentElement,nested:row.classList.contains("nested")};
+  e.dataTransfer.setData("application/x-ally-row",kind);
+  e.dataTransfer.effectAllowed="move";
+ });
+ function destination(e){
+  const row=e.target.closest(".entry");
+  if(!drag||!row||row.parentElement!==drag.group||row.classList.contains("nested")!==drag.nested)return;
+  const {kind,id}=row.querySelector(".more").dataset;
+  if(kind!==drag.kind||id===drag.id)return;
+  if(drag.nested&&data.chats.find(c=>c.id===id)?.projectId!==data.chats.find(c=>c.id===drag.id)?.projectId)return;
+  const box=row.getBoundingClientRect();
+  return {row,id,below:e.clientY>box.top+box.height/2};
+ }
+ library.addEventListener("dragover",e=>{
+  clear();const dest=destination(e);if(!dest)return;
+  e.preventDefault();marked=dest.row;marked.classList.add(dest.below?"below":"above");
+ });
+ library.addEventListener("drop",e=>{
+  const dest=destination(e);if(!dest)return;
+  e.preventDefault();
+  const ids=[...drag.group.querySelectorAll(".entry")].filter(r=>r.classList.contains("nested")===drag.nested).map(r=>r.querySelector(".more").dataset).filter(d=>d.kind===drag.kind&&d.id!==drag.id).map(d=>d.id);
+  ids.splice(ids.indexOf(dest.id)+Number(dest.below),0,drag.id);
+  const key="order-"+drag.kind,prior=JSON.parse(localStorage.getItem(key)||"[]");
+  localStorage.setItem(key,JSON.stringify([...new Set([...prior.filter(id=>!ids.includes(id)),...ids])]));
+  clear();drag=null;renderSidebar();
+ });
+ document.addEventListener("dragend",()=>{clear();drag=null});
+ library.addEventListener("dragleave",e=>{if(!library.contains(e.relatedTarget))clear()});
+ for(const type of ["dragover","drop"])window.addEventListener(type,e=>{
+   if(!e.dataTransfer.types.includes("Files"))return;
+   e.preventDefault();
+   const allowed=composer.contains(e.target)&&!busy&&!recording&&!data?.activeRun&&!!chat()&&pendingAttachments.length<5;
+   e.dataTransfer.dropEffect=allowed?"copy":"none";
+   composer.classList.toggle("dropping",allowed&&type==="dragover");
+   if(type==="drop"&&allowed){
+    const input=$("attachment-input");input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change"));
+   }
+ });
+ composer.addEventListener("dragleave",e=>{if(!composer.contains(e.relatedTarget))composer.classList.remove("dropping")});
+}
+
+{
+ const grid=document.querySelector(".workspace"),preview=document.querySelector(".preview");
+ const prefs=JSON.parse(localStorage.getItem("ally-layout")||"{}");
+ const persist=()=>localStorage.setItem("ally-layout",JSON.stringify(prefs));
+ const bars={};
+ function layout(){
+  const width=grid.clientWidth,small=width<=790,side=!document.body.classList.contains("compact"),view=!prefs.hide;
+  const reversed=!!prefs.reverse&&!small;
+  const limit=Math.max(170,Math.min(480,width-(small?300:view?640:400)));
+  const left=side?Math.min(limit,Math.max(170,prefs.side||Math.round(width*.2))):0;
+  const max=Math.max(260,width-left-380);
+  const right=view?Math.min(max,Math.max(260,prefs.preview||Math.round((width-left)*.44))):0;
+  preview.hidden=!view;
+  $("toggle-view").setAttribute("aria-pressed",String(view));
+  $("flip").disabled=small;$("flip").setAttribute("aria-pressed",String(reversed));
+  grid.classList.toggle("reverse",reversed);
+  grid.style.gridTemplateColumns=small?(side?left+"px ":"")+"minmax(0,1fr)":(reversed?right:left)+"px minmax(0,1fr) "+(reversed?left:right)+"px";
+  for(const k of ["side","preview"]){
+   const handle=bars[k],size=k==="side"?left:right;
+   handle.hidden=!size||small;
+   handle.style.left=((k==="side")!==reversed?size:width-size)+"px";
+   handle.setAttribute("aria-valuenow",size);
+   handle.setAttribute("aria-valuemin",k==="side"?170:260);
+   handle.setAttribute("aria-valuemax",k==="side"?limit:max);
+  }
+ }
+ for(const k of ["side","preview"]){
+  const el=bars[k]=document.createElement("div");el.className="splitter";el.tabIndex=0;
+  el.setAttribute("role","separator");el.setAttribute("aria-orientation","vertical");el.setAttribute("aria-label",k==="side"?"Resize sidebar":"Resize preview");grid.append(el);
+  const sign=()=>((k==="side")!==!!prefs.reverse?1:-1);
+  let start,origin,frame;
+  function adjust(val){prefs[k]=Math.max(+el.getAttribute("aria-valuemin"),Math.min(+el.getAttribute("aria-valuemax"),val));layout()}
+  el.onpointerdown=e=>{
+   if(e.button!==0)return;e.preventDefault();el.setPointerCapture(e.pointerId);origin=+el.getAttribute("aria-valuenow");start=e.clientX;grid.classList.add("sizing");
+  };
+  el.onpointermove=e=>{
+   if(!el.hasPointerCapture(e.pointerId))return;
+   cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>adjust(origin+(e.clientX-start)*sign()));
+  };
+  el.onlostpointercapture=()=>{grid.classList.remove("sizing");requestAnimationFrame(persist)};
+  el.ondblclick=()=>{delete prefs[k];layout();persist()};
+  el.onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();adjust(+el.getAttribute("aria-valuenow")+sign()*(e.key==="ArrowLeft"?-16:16));persist()}};
+ }
+ $("toggle-view").onclick=()=>{prefs.hide=!prefs.hide;expandPanel(false);layout();persist()};
+ $("flip").onclick=()=>{prefs.reverse=!prefs.reverse;layout();persist()};
+ $("sidebar-toggle").addEventListener("click",layout);
+ $("edit-source").addEventListener("click",()=>{prefs.hide=false;layout();persist()});
+ new ResizeObserver(layout).observe(grid);layout();
+}

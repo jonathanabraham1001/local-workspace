@@ -1179,3 +1179,32 @@ select option{background:#282729;color:white}
 #draft p{margin-top:6px}
 
 #composer #model-bar{background:#ffffff0d;display:flex;align-items:center;font-weight:500;color:#f1f1f4}#composer #model-bar:before{content:"ϟ";color:#76b7ff;font-weight:800}#composer #model-bar:hover{background:#ffffff18}.identity #computer-btn{color:#e6edff;background:linear-gradient(145deg,#394c71,#252b39)}#pilot-modes .chosen{color:#fff;background:#3d4350}#computer .primary,#choice-dialog .primary{background:#2874db;color:white}#computer .primary:hover{background:#3686fb}#computer .primary:disabled{opacity:.55}
+
+#observe label{display:block;margin:6px;font-size:12px;color:#abc3bb}
+#observe input{width:auto}
+#frame{width:100%;max-height:220px;object-fit:contain}
+#talk-pilot svg{width:18px;height:18px}
+.pilot-only{display:block;min-width:0;overflow:auto;background:#101513}
+.pilot-only #computer{position:static;width:100%;max-width:none;max-height:none;margin:0;border:none;padding:14px}
+#computer .done{color:#60e7ae}
+#computer button:hover{background:#22493a}
+
+#observed{color:#76deb5;overflow-wrap:anywhere}#steps{overflow-wrap:anywhere}
+
+.entry[draggable]{user-select:none}.entry.above{box-shadow:inset 0 2px #46e4a0}.entry.below{box-shadow:inset 0 -2px #46e4a0}.composer-wrap.dropping{outline:2px dashed #46e4a0;outline-offset:-5px;background:#10261b}
+
+.workspace{position:relative}
+.workspace>.preview[hidden],.splitter[hidden]{display:none!important}
+#toggle-view,#flip{color:#9daea6;background:none;border:0;padding:5px 7px;font-size:12px;border-radius:7px}
+#toggle-view[aria-pressed=true],#flip:hover{color:#7befbd;background:#153127}
+.splitter{position:absolute;top:0;bottom:0;transform:translateX(-50%);width:10px;cursor:col-resize;touch-action:none;z-index:9}
+.splitter:before{content:"";position:absolute;inset:0 4px;background:transparent;transition:background .12s}
+.splitter:hover:before,.splitter:focus-visible:before,.splitter:active:before{background:#53dfa2}
+.sizing{user-select:none;cursor:col-resize}.sizing iframe{pointer-events:none}
+@media(min-width:791px){
+.workspace>.sidebar{grid-area:1/1}.workspace>.conversation{grid-area:1/2}.workspace>.preview{grid-area:1/3}
+.workspace.reverse>.sidebar{grid-column:3}.workspace.reverse>.preview{grid-column:1}
+}
+@media(max-width:790px){.compact .workspace>.preview{grid-column:1}#flip{display:none}}
+
+#second-app{width:100%;margin:3px 0 6px}#switch-tip{color:#86dbb7}
