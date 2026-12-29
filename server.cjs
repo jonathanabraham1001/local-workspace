@@ -664,6 +664,59 @@ const app = http.createServer(async (req, res) => {
     if (req.method === "POST" && pathname.startsWith("/api/")) {
       if (req.headers.origin !== ORIGIN) return sendJson(res, 403, { error: "Requests must originate from the local workspace." });
       const body = await getBody(req, pathname==="/api/studio"?46000000:["/api/voice","/api/attachments"].includes(pathname) ? 8 * 1024 * 1024 : 1500000);
+
+      if(pathname==="/api/studio-show"){
+        const output=require("./studio.cjs").file(body.id,"mp4");
+        if(!fs.existsSync(output))throw Error("Output unavailable");
+        spawn(path.join(process.env.SystemRoot,"explorer.exe"),["/select,",output],{stdio:"ignore",detached:true}).unref();
+        return sendJson(res,200,{opened:true});
+      }
+      if(pathname==="/api/pilot-widget")return sendJson(res,200,widgetRequest(body));
+      if(pathname==="/api/pilot-dialogue"){
+        const task=String(body.task||"").trim().slice(0,1500);
+        if(!task||active)throw Error("Wait until the current job finishes.");
+        const diagram=body.diagram===true;
+        const model=diagram?"qwen3:8b":(await modelHealth("nemotron-3-nano:4b")?"nemotron-3-nano:4b":"qwen3:8b");
+        const schema={type:"object",properties:{title:{type:"string",maxLength:48},steps:{type:"array",minItems:2,maxItems:6,items:{type:"string",maxLength:44}}},required:["title","steps"]};
+        const system=diagram?"Design a concise flow diagram based on the user's request. Use a short title without mentioning Paint, and two to six short ordered stage labels. Keep explicit labels and their order. Do not include instructions to the drawing app.":"You are Ally Pilot, a local voice assistant. Reply conversationally in up to three short sentences. You can discuss questions and suggest supported workflows. You cannot perform actions in this dialogue or claim to have done so. The separate controller supports Blender turntables of a cube, crystal or ring, flow diagrams in Paint, opening apps, isolated read-only web pages, and editing a selected MP4 locally using FFmpeg. Ask one clarifying question for unsupported or unclear commands. Never request passwords.";
+        const history=Array.isArray(body.history)?body.history.slice(-8).map(m=>({role:m.role==="assistant"?"assistant":"user",content:String(m.content).slice(0,500)})):[];
+        const response=await fetch("http://127.0.0.1:11434/api/chat",{method:"POST",signal:AbortSignal.timeout(65000),headers:{"Content-Type":"application/json"},body:JSON.stringify({model,stream:false,think:false,...(diagram?{format:schema}:{}),messages:[{role:"system",content:system},...history,{role:"user",content:task}],options:{temperature:.15,num_ctx:4096,num_predict:220}})});
+        const result=await response.json();
+        if(!result.message?.content)throw Error("No local reply. Check Ollama.");
+        state.rewrites||=[];state.rewrites.push({model,tokens:{input:result.prompt_eval_count||0,output:result.eval_count||0}});save();
+        return sendJson(res,200,diagram?JSON.parse(result.message.content):{reply:result.message.content.trim()});
+      }
+      if(pathname==="/api/pilot-editor"){
+        if(active||body.approved!==true)throw Error("Finish the current job first.");
+        const paint=body.app==="Paint";
+        let exe=paint?path.join(process.env.LOCALAPPDATA,"Microsoft","WindowsApps","mspaint.exe"):body.app==="CapCut"?path.join(process.env.LOCALAPPDATA,"CapCut","Apps","CapCut.exe"):null;
+        if(body.app==="CapCut"){
+          const base=path.dirname(exe);
+          if(fs.existsSync(base)){
+           const versions=fs.readdirSync(base).filter(v=>/^\d+\.\d+\.\d+\.\d+$/.test(v)).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}));
+           const main=versions.map(v=>path.join(base,v,"CapCut.exe")).find(f=>fs.existsSync(f));
+           if(main)exe=main;
+          }
+          if(fs.existsSync(exe)){
+           const check=spawnSync(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),["-NoProfile","-NonInteractive","-Command","if((Get-AuthenticodeSignature -LiteralPath $env:ALLY_EDITOR).Status -ne 'Valid'){exit 1}"],{env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toLowerCase()!=="psmodulepath")),PSModulePath:path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","Modules"),ALLY_EDITOR:exe},timeout:12000,windowsHide:true});
+           if(check.status!==0)throw Error("Cannot verify the CapCut signature.");
+          }
+        }
+        if(paint&&!fs.existsSync(exe)){
+          const pkg=spawnSync(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),["-NoProfile","-NonInteractive","-Command","(Get-AppxPackage Microsoft.Paint).InstallLocation"],{encoding:"utf8",timeout:8000,windowsHide:true}).stdout?.trim();
+          exe=pkg&&pkg.startsWith(path.join(process.env.ProgramFiles,"WindowsApps","Microsoft.Paint_"))?path.join(pkg,"PaintApp","mspaint.exe"):path.join(process.env.SystemRoot,"System32","mspaint.exe");
+        }
+        if(!exe||!fs.existsSync(exe))throw Error("Editor unavailable in the default Windows install location.");
+        let output;
+        if(paint&&body.image){
+         const png=Buffer.from(body.image,"base64");
+         if(png.length<100||png.toString("hex",0,8)!=="89504e470d0a1a0a"||png.readUInt32BE(16)!==1400||png.readUInt32BE(20)!==850)throw Error("Invalid diagram");
+         const dir=path.join(ROOT,"state","diagrams");fs.mkdirSync(dir,{recursive:true});
+         output=path.join(dir,"Diagram-"+crypto.randomUUID()+".png");fs.writeFileSync(output,png,{flag:"wx"});
+        }
+        await new Promise((resolve,reject)=>{const child=spawn(exe,output?[output]:[],{cwd:path.dirname(exe),detached:true,stdio:"ignore",windowsHide:false});child.once("error",reject);child.once("spawn",()=>{child.unref();resolve()})});
+        return sendJson(res,200,{started:true,output});
+      }
       if (pathname === "/api/library") {
         const item = body.kind === "project" ? projectById(body.id) : chatById(body.id);
         if (!item || item.kind === "chat") throw Error("Choose a project or conversation.");
@@ -757,7 +810,7 @@ const app = http.createServer(async (req, res) => {
         const model = path.join(dir,body.partial === true ? "base.en.bin" : "small.en.bin");
         if (!fs.existsSync(exe) || !fs.existsSync(model)) throw Error("Local Whisper missing. Run Install-Voice.ps1 from the app folder.");
         const result = await new Promise((resolve,reject) => {
-          const worker = spawn(exe,["-m",model,"-f","-","-otxt","-of","-","-nt","-np","-t","5","-bs",body.partial?"1":"4","-bo",body.partial?"1":"3"],{windowsHide:true,timeout:45000});
+          const worker = spawn(exe,["-m",model,"-f","-","-otxt","-of","-","-nt","-np","-t","5",...(body.pilot&&!body.partial?["--suppress-nst","--prompt","Windows apps and tools: Blender, Paint, CapCut, Firefox, Calculator. 3D design vocabulary: cube, crystal, ring, rotation, animation."]:[]),"-bs",body.partial?"1":"4","-bo",body.partial?"1":"3"],{windowsHide:true,timeout:45000});
           let output = "";
           worker.stdout.setEncoding("utf8");
           worker.stdout.on("data", chunk => output += chunk);
@@ -803,6 +856,7 @@ const app = http.createServer(async (req, res) => {
         return sendJson(res, 200, { stopped: true });
       }
       if(pathname==="/api/studio"){
+        if(body.step==="progress")return sendJson(res,200,require("./studio.cjs").progress(body.id));
         if(active)throw Error("Finish the current task first.");
         const studio=require("./studio.cjs");
         if(body.step==="prepare"){
@@ -868,3 +922,33 @@ const preview = http.createServer((req, res) => {
 });
 app.listen(PORT, "127.0.0.1", () => console.log("Workspace ready at " + ORIGIN));
 preview.listen(PREVIEW_PORT, "127.0.0.1", () => console.log("Preview ready at " + PREVIEW_ORIGIN));
+
+const pilotWidgets=new Map();
+function widgetRequest(body){
+ if(body.op==="create"){
+  if(pilotWidgets.size>=2)throw Error("Pilot is already open.");
+  const key=crypto.randomUUID();
+  const child=spawn(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),["-NoProfile","-NonInteractive","-STA","-File",path.join(ROOT,"PilotWidget.ps1")],{windowsHide:true,stdio:["pipe","pipe","pipe"]});
+  const session={child,events:[],stamp:Date.now(),ready:false};
+  pilotWidgets.set(key,session);
+  const cleanup=()=>{session.closed=true;clearInterval(timer);setTimeout(()=>pilotWidgets.delete(key),4000).unref()};
+  child.stdin.on("error",()=>{});child.stderr.resume();
+  child.on("exit",cleanup);child.on("error",cleanup);
+  const timer=setInterval(()=>{if(Date.now()-session.stamp>18000){child.stdin.end();clearInterval(timer)}},4000);
+  require("node:readline").createInterface({input:child.stdout}).on("line",line=>{
+   try{const event=JSON.parse(line);if(event.op==="ready")session.ready=true;
+    else if(session.events.length<20)session.events.push(event)
+   }catch{}
+  });
+  return {key}
+ }
+ const session=pilotWidgets.get(body.key);
+ if(!session)return {closed:true,events:[]};
+ session.stamp=Date.now();
+ if(body.op==="close"){session.child.stdin.end();return {closed:true}}
+ if(!session.closed&&body.state){
+   const line=JSON.stringify(body.state);
+   if(line!==session.previous&&line.length<10000){session.previous=line;session.child.stdin.write(line+"\n")}
+ }
+ return {closed:!!session.closed,ready:session.ready,events:session.events.splice(0)}
+}

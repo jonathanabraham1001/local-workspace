@@ -30,7 +30,7 @@ function file(id,ext){
  if(!/^[a-f0-9-]{36}$/.test(id)||!["mp4","blend"].includes(ext))throw Error("Invalid media request.");
  return path.join(root,id,"studio."+ext);
 }
-async function run({id,approved,audioVideo},signal){
+async function run({id,approved,audioVideo,live},signal){
  const plan=plans.get(id);
  if(!plan||approved!==true||plan.until<Date.now())throw Error("Approve a current plan first.");
  plans.delete(id);
@@ -41,7 +41,8 @@ async function run({id,approved,audioVideo},signal){
   const base=path.join(process.env.ProgramFiles,"Blender Foundation");
   const blender=fs.existsSync(base)&&fs.readdirSync(base).filter(n=>/^Blender \d+\.\d+$/.test(n)).sort().reverse().map(n=>path.join(base,n,"blender.exe")).find(f=>fs.existsSync(f));
   fs.writeFileSync(path.join(dir,"scene.json"),JSON.stringify(c));
-  await program(blender||"blender.exe",["--background","--factory-startup","--disable-autoexec","--python-exit-code","1","--python",path.join(__dirname,"scene.py")],dir,signal);
+  if(live===true)await visible(blender||"blender.exe",dir,signal,c.seconds);
+  else await program(blender||"blender.exe",["--background","--factory-startup","--disable-autoexec","--python-exit-code","1","--python",path.join(__dirname,"scene.py")],dir,signal);
   args.push("-framerate","12","-start_number","1","-i","frame-%04d.png","-an");
  }else{
   if(!audioVideo||audioVideo.length>45000000)throw Error("Select an MP4 up to 32 MB.");
@@ -54,9 +55,55 @@ async function run({id,approved,audioVideo},signal){
  }
  try{
   await program("ffmpeg.exe",[...args,"-map_metadata","-1","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart","studio.mp4"],dir,signal);
-  await program("ffmpeg.exe",["-nostdin","-v","error","-xerror","-i","studio.mp4","-map","0:v:0","-frames:v","1","-f","null","-"],dir,signal);
+  await program("ffmpeg.exe",["-nostdin","-v","error","-xerror","-i","studio.mp4","-map","0:v:0","-f","null","-"],dir,signal);
   if(fs.statSync(file(id,"mp4")).size<1024)throw Error("No frames. Check the start time.");
   return {id,scene:plan.kind==="animation"};
  }finally{if(plan.kind==="video")fs.rmSync(path.join(dir,"source.mp4"),{force:true});}
 }
 module.exports={prepare,run,file};
+
+
+async function visible(blender,dir,signal,seconds){
+ const status=path.join(dir,"progress.txt");
+ fs.writeFileSync(status,"Opening a fresh Blender window\n");
+ const child=spawn(blender,["--factory-startup","--disable-autoexec","--python-exit-code","1","--python",path.join(__dirname,"scene.py")],{cwd:dir,stdio:"ignore",windowsHide:false});
+ let failure;child.on("error",e=>failure=e);child.unref();
+ const stop=()=>fs.writeFileSync(path.join(dir,"stop"),"");
+ signal.addEventListener("abort",stop,{once:true});
+ try{
+  const end=Date.now()+90000;
+  let focused=false;
+  while(!fs.existsSync(path.join(dir,"ready"))){
+   signal.throwIfAborted();
+   if(failure||child.exitCode!==null||Date.now()>end||fs.existsSync(path.join(dir,"failed")))throw Error("Blender could not prepare the scene. "+fs.readFileSync(status,"utf8").trim().split("\n").at(-1));
+   if(!focused&&fs.readFileSync(status,"utf8").includes("Scene built")){
+    focused=true;
+    try{
+     const exe=path.join(__dirname,"..","tools","node_modules","agent-desktop","bin","agent-desktop-win32-x64.exe");
+     const invoke=args=>JSON.parse(require("node:child_process").execFileSync(exe,[...args,"--session","ally-scene-"+child.pid],{encoding:"utf8",windowsHide:true,timeout:3500})).data;
+     const win=invoke(["list-windows","--app","blender.exe"]).find(w=>w.pid===child.pid&&w.visible&&!w.minimized);
+     if(win)invoke(["--headed","focus-window","--window-id",win.id]);
+    }catch{}
+   }
+   await new Promise(r=>setTimeout(r,300));
+  }
+  signal.throwIfAborted();
+  fs.appendFileSync(status,"Rendering verified scene\n");
+  await program(blender,["--background","--factory-startup","--disable-autoexec",path.join(dir,"studio.blend"),"-o",path.join(dir,"frame-####"),"-a"],dir,signal);
+  for(let i=1;i<=seconds*12;i++){
+    const f=path.join(dir,"frame-"+String(i).padStart(4,"0")+".png");
+    if(!fs.existsSync(f)||fs.statSync(f).size<1024){
+      fs.appendFileSync(status,"Repairing frame "+i+"\n");
+      await program(blender,["--background","--disable-autoexec",path.join(dir,"studio.blend"),"-o",path.join(dir,"frame-####"),"-f",String(i)],dir,signal);
+      if(fs.statSync(f).size<1024)throw Error("Incomplete render");
+    }
+  }
+ }finally{signal.removeEventListener("abort",stop)}
+}
+function progress(id){
+ const dir=path.dirname(file(id,"blend"));
+ const status=path.join(dir,"progress.txt");
+ const shot=path.join(dir,"viewport.png");
+ return {shot:fs.existsSync(shot)&&fs.statSync(shot).size<4000000?fs.readFileSync(shot,"base64"):null,lines:fs.existsSync(status)?fs.readFileSync(status,"utf8").trim().split("\n").slice(-12):[],frames:fs.existsSync(dir)?fs.readdirSync(dir).filter(f=>/^frame-\d+\.png$/.test(f)).length:0};
+}
+module.exports.progress=progress;

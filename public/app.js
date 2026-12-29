@@ -726,14 +726,14 @@ async function dictate(pilot){
   if (recording) return recording.finish(false);
   if ((!pilot&&!chat()) || data?.activeRun) {notice="Choose an idle chat before dictating.";render();return;}
   const field = pilot?$("app-task"):$("prompt"), before = field.value, chatId = selectedChat;
-  const session = {finish:()=>{}, stopped:false};
+  const session = {finish:()=>{session.stopped=true;release();notice="Stopped";reset()}, stopped:false};
   recording = session;
-  if(pilot){resetPlan();lockPilot(true);$("talk-pilot").disabled=false;$("talk-pilot").textContent="Stop mic";$("action-info").textContent="Listening…";session.pilot=true;}
+  if(pilot){$("pilot-meter").hidden=false;session.pilot=true;if(!resuming)resetPlan();resuming=false;lockPilot(true);field.disabled=false;$("talk-pilot").disabled=false;$("talk-pilot").textContent="Stop mic";$("action-info").textContent="Listening…";session.pilot=true;}
   $("voice").disabled = true;
-  field.readOnly = true;
+  field.readOnly = !pilot;
   notice = "Requesting microphone…";
   render();
-  let lastSpeech=0,stream, context, capture, source, timer, live, pending, energy = 0, last = 0;
+  let speechSamples=0,lastSpeech=0,stream, context, capture, source, timer, live, pending, energy = 0, last = 0;
   const audio = [], levels = Array(94).fill(0);
   const canvas = $("wave"), pen = canvas.getContext("2d");
   function release() {
@@ -745,7 +745,7 @@ async function dictate(pilot){
   function reset() {
     if (recording !== session) return;
     recording = null;
-    if(pilot){lockPilot(false);$("talk-pilot").innerHTML=icon("mic");$("action-info").textContent=notice;}
+    if(pilot){$("pilot-meter").hidden=true;lockPilot(false);$("talk-pilot").innerHTML=icon("mic");$("action-info").textContent=notice;}
     $("voice-strip").hidden = true;
     field.readOnly = false;
     $("voice").disabled = false;
@@ -754,8 +754,8 @@ async function dictate(pilot){
   }
   async function transcribe(partial) {
     if (energy < .002 || audio.length < 6400) return false;
-    const gain=Math.min(5,Math.max(1,.09/energy));
-    const result = await request("/api/voice",{audio:wav(audio.map(x=>x*gain)),partial});
+    const gain=Math.min(9,Math.max(1,.12/energy));
+    const result = await request("/api/voice",{audio:wav(audio.map(x=>x*gain)),partial,pilot:!!pilot});
     if (recording !== session || selectedChat !== chatId || (partial && session.stopped) || !result.text) return false;
     field.value = [before.trimEnd(),result.text].filter(Boolean).join(" ").slice(0,field.maxLength);
     field.style.height=Math.min(210,field.scrollHeight)+"px";field.scrollTop = field.scrollHeight;
@@ -772,15 +772,16 @@ async function dictate(pilot){
     release();
     $("voice").disabled = true;
     $("voice").textContent = "Finishing…";
+    if(pilot)$("pilot-status").textContent="Transcribing locally…";
     $("mic-state").textContent = "Whisper · final pass";
     try {
       await pending;
       if (recording !== session) return;
       const ok = await transcribe(false);
       if (recording !== session) return;
-      if(ok&&pilot&&$("speech-plan").checked&&pilotPanel.open)setTimeout(()=>{if(pilotPanel.open&&!working&&!recording)$("inspect").click()},0);
+      if(ok&&pilot&&$("speech-plan").checked&&pilotPanel.open){const epoch=pilotEpoch;setTimeout(()=>{if(epoch===pilotEpoch&&pilotPanel.open&&!working&&!recording)voiceRun(true)},0)}
       notice = ok ? "Review before sending." : "No clear speech. Check your input device.";
-      field.focus();
+      if(!pilot)field.focus();
     } catch(e){ if(recording === session) notice = e.message; }
     finally { reset(); }
   };
@@ -798,12 +799,14 @@ async function dictate(pilot){
       const chunk = event.inputBuffer.getChannelData(0);
       audio.push(...chunk);
       const rms = Math.sqrt(chunk.reduce((n,x)=>n+x*x,0)/chunk.length);
-      energy = Math.max(energy,rms);if(pilot&&$("speech-plan").checked){if(rms>.012)lastSpeech=audio.length;if(lastSpeech&&audio.length-lastSpeech>32000){session.finish(false);return}}
+      energy = Math.max(energy,rms);if(pilot&&$("speech-plan").checked){if(rms>.009){lastSpeech=audio.length;speechSamples+=chunk.length}if(speechSamples>=7200&&audio.length>80000&&audio.length-lastSpeech>48000){session.finish(false);return}}
       levels.push(Math.min(1,rms*9)); levels.shift();
       pen.clearRect(0,0,564,44);
       pen.fillStyle = "#b4cfff";
       levels.forEach((v,i)=>pen.fillRect(i*6,21-v*20,3,2+40*v));
       const seconds = Math.floor(audio.length/16000);
+      if(pilot)$("pilot-status").textContent=energy<.002&&seconds>2?"Listening · input very quiet":"● Listening · "+seconds+"s";
+      if(pilot)$("pilot-meter").value=Math.min(1,rms*11);
       $("mic-state").textContent = energy<.002 && seconds>2 ? "Mic too quiet" : "Listening · "+seconds+"s";
     };
     source.connect(capture); capture.connect(context.destination);
@@ -1006,6 +1009,7 @@ $("approve-copy").onclick=async()=>{
 };
 $("cancel-copy").onclick=()=>$("copy-dialog").close();
 
+let studioTimer,pilotEpoch=0;
 let windows=[],plan=null,kindPilot="desktop",working=false,cancelled=false,renderController;
 const help={
  desktop:["Speak or type “Open a browser, type Hello, then click Preview”. Or launch Calculator, Paint, Notepad or Blender. For existing apps, select a window.","Type “hello” into Message, then click Preview and Next."],
@@ -1013,6 +1017,8 @@ const help={
  video:["FFmpeg · Select a local MP4 up to 32 MB. Trim up to 120 seconds, mirror, mute or convert to grayscale. Your original stays unchanged.","Keep the first 10 seconds, mirror and mute."]
 };
 function lockPilot(value){
+ $("cut-in").hidden=!value||!!recording;
+ $("pilot-status").textContent=value?(recording?"Connecting microphone…":"Working…"):"Ready";
  working=value;
  for(const el of pilotPanel.querySelectorAll("#pilot-modes button,#windows,#clip,#app-task,#talk-pilot,#observe select,#observe button:not(#share-pixels),#observe input,#inspect,#execute"))el.disabled=value;
  $("halt").hidden=!value;
@@ -1020,6 +1026,7 @@ function lockPilot(value){
 let followUp=null;
 $("second-app").onchange=()=>{resetPlan();$("switch-tip").hidden=!$("second-app").value};
 function resetPlan(){
+ $("studio-shot").hidden=true;
  followUp=null;$("halt").hidden=true;
  if(plan?.actions)request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});plan=null;$("execute").hidden=true;$("inspect").hidden=false;
  $("steps").replaceChildren();$("action-info").textContent="";$("results").replaceChildren();
@@ -1028,16 +1035,18 @@ function switchPilot(mode){
  resetPlan();kindPilot=mode;$("observe").hidden=mode!=="desktop";clearFrame();
  for(const b of pilotPanel.querySelectorAll("#pilot-modes button"))b.classList.toggle("chosen",b.dataset.kind===mode);
  $("windows").hidden=mode!=="desktop";$("clip").hidden=mode!=="video";
- $("pilot-help").textContent=help[mode][0];$("app-task").placeholder=help[mode][1];
+ $("pilot-help").textContent=help[mode][0];$("app-task").placeholder=$("pilot-tools").open?help[mode][1]:"Speak or type a request…";
 }
 $("pilot-modes").onclick=e=>{if(e.target.dataset.kind)switchPilot(e.target.dataset.kind)};
 $("repair-field").onchange=resetPlan;
 $("app-task").oninput=resetPlan;
-$("clip").onchange=resetPlan;
+$("clip").onchange=()=>{resetPlan();if($("clip").files.length&&kindPilot==="video")$("inspect").click()};
 $("windows").onchange=()=>{resetPlan();clearFrame()};
 function stopPilot(){
+ hush();resuming=false;
+ ++pilotEpoch;clearInterval(studioTimer);
  stopScreen();
- followUp=null;if(recording?.pilot)return recording.finish(true);cancelled=true;renderController?.abort();
+ followUp=null;if(recording?.pilot){recording.finish(true);return}cancelled=true;renderController?.abort();
  if(plan?.actions && kindPilot==="desktop")request("/api/computer",{step:"cancel",id:plan.id}).catch(()=>{});
  $("action-info").textContent="Stopped. A step already in progress may finish.";
  $("execute").hidden=true;$("inspect").hidden=false;
@@ -1045,10 +1054,11 @@ function stopPilot(){
 $("halt").onclick=stopPilot;
 $("computer").addEventListener("cancel",e=>{if(working){e.preventDefault();stopPilot()}});
 $("computer-close").onclick=()=> $("computer").close();
-$("computer").onclose=()=>{if(working||plan)stopPilot();clearFrame();if(floating)floating.close();$("clip").value=""};
+$("computer").onclose=()=>{dropWidget();stopPilot();clearFrame();if(floating)floating.close();$("clip").value=""};
 $("computer-btn").onclick=async()=>{
- if(floating){floating.focus();return}if(working||recording)return;
- $("app-task").value="";switchPilot("desktop");if(!floating)$("computer").showModal();else floating.focus();await refreshApps();};
+ if(widgetSession){widgetSession.expand=true;return}if(floating){floating.focus();return}if(working||recording)return;
+ conversation=[];sceneMemory=null;latestDiagram=null;$("last-answer").textContent="";$("app-task").value="";$("pilot-tools").open=false;switchPilot("desktop");$("windows").replaceChildren();$("second-app").replaceChildren();windows=[];pilotPanel.show();
+ startWidget();dictate(true);};
 async function refreshApps(){windows=[];$("second-app").replaceChildren();$("switch-tip").hidden=true;$("windows").replaceChildren();
  try{
   windows=(await request("/api/computer",{step:"list"})).windows;
@@ -1060,13 +1070,13 @@ $("inspect").onclick=async()=>{
  let w=windows[$("windows").value],task=$("app-task").value.trim(),file=$("clip").files[0];
  if(kindPilot==="desktop"&&task){
   if(/\b(video|clip|mp4)\b/i.test(task)&&/\b(trim|mute|mirror|edit|grayscale|cut|keep)\b/i.test(task)){switchPilot("video");if(!file){$("action-info").textContent="Select the local MP4, then choose Plan task. Your instruction is saved.";return}}
-  else if(/\b(cube|ring|crystal)\b/i.test(task)&&/\b(3d|spin|spinning|rotate|rotating|animation|blender)\b/i.test(task))switchPilot("animation");
+  else if(/\b(cube|ring|crystal)\b/i.test(task)&&/\b(3d|spin|spinning|rotate|rotating|animation|animate|blender)\b/i.test(task))switchPilot("animation");
   else if(!w||/^(?:please )?(?:open|launch|start|visit|browse|go to) /i.test(task)){
     resetPlan();cancelled=false;try{const ops=workflow(task);if(ops?.length){plan={ops};for(const step of ops){const li=document.createElement("li");li.textContent=step.label;$("steps").append(li)}$("action-info").textContent="Review all steps before starting. Browser sessions are separate from your profile.";$("execute").textContent="Approve and run";$("execute").hidden=false;$("inspect").hidden=true;return}}catch(e){$("action-info").textContent=e.message;return}
   }
  }
  if(kindPilot==="desktop"&&!$("second-app").value&&/then switch apps/i.test(task)){$("action-info").textContent="Choose a second app first.";return}
- if(!task||kindPilot==="desktop"&&!w){$("action-info").textContent=kindPilot==="desktop"?"Choose a window and describe the task.":"Describe your edit or animation first.";return;}
+ if(!task||kindPilot==="desktop"&&!w){$("action-info").textContent=kindPilot==="desktop"?"Try “Open Blender and animate a spinning gold ring.” For other apps, use More controls.":"Describe your edit or animation first.";return;}
  if(kindPilot==="video"&&(!file||file.size>32*1024*1024)){$("action-info").textContent="Choose an MP4 up to 32 MB.";return;}
  resetPlan();cancelled=false;
  if(kindPilot==="desktop"&&$("second-app").value){
@@ -1095,7 +1105,7 @@ $("execute").onclick=async()=>{
  lockPilot(true);$("execute").hidden=true;
  const info=$("action-info");
  try{
-  if(plan.ops){await runWorkflow(plan.ops)}else if(plan.actions){
+  if(plan.editor){const app=plan.editor;await request("/api/pilot-editor",{app,approved:true});info.textContent=app+" launch requested."+(app==="CapCut"?" Select an MP4 here to edit with local FFmpeg.":"");}else if(plan.ops){await runWorkflow(plan.ops)}else if(plan.actions){
    if($("live-frame").checked&&!plan.next)await showFrame(false);
    while(!cancelled&&plan.next<plan.actions.length){
     const action=plan.actions[plan.next];
@@ -1117,10 +1127,14 @@ $("execute").onclick=async()=>{
    }
   }else{
    info.textContent="Rendering locally…";renderController=new AbortController();
+   const animation=kindPilot==="animation",job=plan.id;
+   if(animation)studioTimer=setInterval(()=>studioProgress(job),1300);
    const audioVideo=kindPilot==="video"?await readFile($("clip").files[0]):undefined;
-   const r=await fetch("/api/studio",{method:"POST",signal:renderController.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({step:"render",id:plan.id,approved:true,audioVideo})});
+   const r=await fetch("/api/studio",{method:"POST",signal:renderController.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({step:"render",id:plan.id,approved:true,audioVideo,live:animation})});
    const result=await r.json();if(!r.ok)throw Error(result.error);
+   clearInterval(studioTimer);if(animation)await studioProgress(job);if(cancelled)return;
    info.textContent="Ready · Save your files before starting another task.";
+   if(animation){sceneMemory=plan.cfg;pilotReply("Your "+plan.cfg.color+" "+plan.cfg.shape+" is ready. You can change its color or speed.")}
    for(const ext of result.scene?["mp4","blend"]:["mp4"]){
     const a=document.createElement("a");a.href="/studio/"+result.id+"."+ext;a.download="Ally."+ext;a.textContent="Download ."+ext;$("results").append(a);
    }
@@ -1137,7 +1151,7 @@ $("execute").onclick=async()=>{
   }
   $("inspect").hidden=false;plan=null;
  }catch(e){if(!cancelled)info.textContent=e.message;$("inspect").hidden=false;plan=null;}
- finally{lockPilot(false);if(plan?.confirm)$("halt").hidden=false;}
+ finally{clearInterval(studioTimer);lockPilot(false);if(plan?.confirm)$("halt").hidden=false;}
 };
 const friendly = {"qwen3:8b":["Qwen 3 · 8B","Coding, debugging and technical questions"],"qwen3.5:4b":["Qwen 3.5 · 4B","Everyday questions with low memory use"],"nemotron-3-nano:4b":["Nemotron Nano · 4B","Quick chat, summaries and writing"],"qwen2.5-coder:7b":["Qwen Coder · 7B","Specialized code generation"],"deepseek-r1:7b":["DeepSeek R1 · 7B","Reasoning through complex questions"],"qwen3.5:9b":["Qwen 3.5 · 9B","Larger answers, higher memory use"]};
 function drawModel(){
@@ -1173,13 +1187,13 @@ $("microphone").onchange=()=>localStorage.setItem("ally-device",$("microphone").
 
 let floating;
 $("talk-pilot").innerHTML=icon("mic");
-$("talk-pilot").onclick=()=>dictate(true);
+$("talk-pilot").onclick=()=>{hush();if(!recording)$("app-task").value="";dictate(true)};
 $("float-pilot").onclick=async()=>{
  if(floating){floating.close();return}if(working)return;
  try{
  const win=window.documentPictureInPicture?await documentPictureInPicture.requestWindow({width:425,height:590}):window.open("","_blank","popup,width=425,height=590");
  if(!win)throw Error("Allow the local Pilot popup.");
- floating=win;
+ if(!pilotPanel.open){win.close();return}floating=win;
  win.document.title="Ally Pilot";win.addEventListener("keydown",e=>{if(e.key==="Escape"){if(working||plan)stopPilot();else win.close()}});
  win.document.head.append(document.querySelector('link[rel=stylesheet]').cloneNode());
  win.document.body.className="pilot-only";
@@ -1188,7 +1202,7 @@ $("float-pilot").onclick=async()=>{
  $("float-pilot").textContent="Dock";
  win.addEventListener("pagehide",()=>{
  floating=null;
- if(working||plan)stopPilot();
+ stopPilot();
  pilotPanel.open=false;document.body.append(pilotPanel);$("float-pilot").textContent="Float ↗";clearFrame();
  },{once:true});
  }catch(e){$("action-info").textContent=e.message}
@@ -1415,3 +1429,191 @@ $("read-pixels").onclick=async()=>{
  }catch(e){if(generation===screenGeneration)$("observed").textContent=e.message}
  finally{$("read-pixels").disabled=working}
 };
+
+$("pilot-tools").ontoggle=()=>{if($("pilot-tools").open&&!windows.length)refreshApps()};
+$("cut-in").onclick=async()=>{
+ stopPilot();
+ const epoch=pilotEpoch;
+ while(working&&pilotPanel.open&&epoch===pilotEpoch)await new Promise(r=>setTimeout(r,100));
+ if(epoch===pilotEpoch&&pilotPanel.open){$("app-task").value="";switchPilot("desktop");dictate(true)}
+};
+$("app-task").addEventListener("beforeinput",()=>{hush();if(recording?.pilot){const t=$("app-task").value;recording.finish(true);$("app-task").value=t;}});
+const processTask=$("inspect").onclick;
+$("inspect").onclick=()=>{if(!$("pilot-tools").open&&kindPilot!=="video")return voiceRun();return processTask()};
+$("app-task").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!working)voiceRun()}};
+async function voiceRun(spoken=false){
+ byVoice=spoken;
+ hush();let text=$("app-task").value.trim();
+ if(!text||working)return;
+ const epoch=++pilotEpoch;
+ if(/^(stop|cancel|pause)[.!]?$/i.test(text)){stopPilot();return}
+ if(/\b(delete|overwrite|replace|deploy|sign in|log in|publish|pay|purchase|upload|send|email|account|credentials?|password|secret|billing|api key)\b/i.test(text)){
+  $("action-info").textContent="Sensitive instruction paused. Use manual controls and review the exact action.";return;
+ }
+  if(/^(open|make|create|draw|launch|start)[.!]?$/i.test(text)){pilotReply("Which app and task did you have in mind?");return}
+ if(/^(?:(?:please )?(?:open|launch|start) )?(?:a |the |my )?(?:web )?(?:browsers?|firefox|chrome|edge)[.!]?$/i.test(text)){text="Open a browser";$("app-task").value=text}
+ if(/^(?:please )?(?:open |start |launch )?(?:blender)[.!]?$/i.test(text)){$("app-task").value=text="Open Blender"}
+ if(!/\b(no|not|never|without|except|don.t|cancel)\b/i.test(text)){
+  const revision=sceneChange(text);if(revision){text=revision;$("app-task").value=revision}
+ }
+ if(!$("pilot-tools").open){switchPilot("desktop");$("windows").value="";$("second-app").value=""}
+ if(!$("pilot-tools").open&&(!/^(?:please )?(?:open|start|launch|browse|visit|go to) /i.test(text)&&!(/\b(cube|crystal|ring)\b/i.test(text)&&/spin|rotat|animat|blender|3d/i.test(text))&&!/\b(video|clip|mp4)\b/i.test(text)||/\b(paint|cap\s*cut|diagram|flowchart)\b/i.test(text))){
+   cancelled=false;return assist(text,epoch)
+ }
+ await processTask();
+ if(cancelled||epoch!==pilotEpoch||!pilotPanel.open||!plan||$("execute").hidden)return;
+ const safe=!/\b(not|never|without|except|no|don.t|cancel)\b/i.test(text)&&plan.ops?.every(o=>o.op==="math"||o.op==="open"&&!o.url||o.op==="launch"&&["Calculator","Blender"].includes(o.program))||
+  (kindPilot==="animation"&&/\b(cube|crystal|ring)\b/i.test(text)&&!/\b(not|never|without|don't|except|instead|only|no)\b/i.test(text));
+ if(safe){const browser=plan.ops?.some(o=>o.op==="open");await $("execute").onclick();if(browser&&!cancelled&&lastBrowser&&$("action-info").textContent.startsWith("Finished"))pilotReply("The private browser is ready.")}
+ else{$("pilot-status").textContent="Waiting for approval";$("execute").textContent="Approve and run"}
+}
+async function studioProgress(job){
+ try{
+  const p=await request("/api/studio",{step:"progress",id:job});
+  if(cancelled||plan?.id!==job||!p.lines.length)return;
+  $("action-info").textContent=p.lines.at(-1)+(p.frames?" · "+p.frames+" frames":"");
+  $("steps").replaceChildren(...p.lines.map(line=>{const li=document.createElement("li");li.textContent=line;return li}));
+  if(p.shot){$("studio-shot").src="data:image/png;base64,"+p.shot;$("studio-shot").hidden=false}
+ }catch{}
+}
+
+
+function flowImage({title,steps}){
+ if(!Array.isArray(steps)||steps.length<2||steps.length>6)throw Error("Specify between two and six stages.");
+ const c=document.createElement("canvas");c.width=1400;c.height=850;
+ const g=c.getContext("2d");
+ g.fillStyle="#f2f6f3";g.fillRect(0,0,c.width,c.height);
+ g.fillStyle="#08785a";g.font="bold 21px Segoe UI";g.fillText("CODE ALLY     /     PROCESS MAP",78,78);
+ g.font="bold 56px Segoe UI";g.fillStyle="#102d28";g.fillText(String(title),75,157,1240);
+ const cols=Math.min(3,steps.length),width=1240/cols-58;
+ const points=steps.map((_,i)=>({x:80+width/2+29+(i<3?i:5-i)*(width+58),y:steps.length<=3?450:i<3?331:650}));
+ points.forEach(({x,y},i)=>{
+  if(i){const prev=points[i-1],angle=Math.atan2(y-prev.y,x-prev.x),half=y===prev.y?width/2:98;
+   g.save();g.translate(prev.x,prev.y);g.rotate(angle);const len=Math.hypot(x-prev.x,y-prev.y)-half-7;
+   g.strokeStyle="#04835f";g.lineWidth=5;g.beginPath();g.moveTo(half+6,0);g.lineTo(len,0);g.moveTo(len-12,-10);g.lineTo(len,0);g.lineTo(len-12,10);g.stroke();g.restore()}
+  g.beginPath();g.roundRect(x-width/2,y-98,width,196,23);g.fillStyle=i===0?"#103e35":i===steps.length-1?"#087857":"#fff";g.fill();
+  g.fillStyle=i===0||i===steps.length-1?"#b2f5d4":"#127e5e";g.font="bold 20px Segoe UI";g.fillText("0"+(i+1),x-width/2+28,y-53);
+  g.fillStyle=i===0||i===steps.length-1?"white":"#173a32";g.font="600 30px Segoe UI";
+  const lines=[""];for(const word of String(steps[i]).split(/\s+/)){if(g.measureText(lines.at(-1)+" "+word).width>width-56&&lines.at(-1)&&lines.length<3)lines.push("");lines[lines.length-1]+=(lines.at(-1)?" ":"")+word}
+  lines.forEach((line,j)=>g.fillText(line,x-width/2+28,y-14+36*j,width-56));
+ });
+ return c.toDataURL("image/png")
+}
+let resuming=false,byVoice=false,conversation=[],sceneMemory=null,latestDiagram=null,resumeTimer,replyAudio;
+function hush(){
+ clearTimeout(resumeTimer);if(replyAudio){replyAudio.onend=replyAudio.onerror=null;window.speechSynthesis?.cancel()}replyAudio=null;
+}
+function pilotReply(text,resume=true){
+ $("action-info").textContent=text;
+ const epoch=pilotEpoch;
+ const next=()=>{if(resume&&byVoice&&$("continue-voice").checked&&pilotPanel.open&&epoch===pilotEpoch){
+   clearTimeout(resumeTimer);resumeTimer=setTimeout(()=>{
+    if(!pilotPanel.open||epoch!==pilotEpoch||working||recording||plan)return;
+    $("app-task").value="";resuming=true;dictate(true);
+   },650)
+ }};
+ $("last-answer").textContent=text;
+ if(byVoice&&$("speak-back").checked&&window.speechSynthesis){
+  const voice=speechSynthesis.getVoices().find(v=>v.localService&&/^en/i.test(v.lang));
+  if(voice){replyAudio=new SpeechSynthesisUtterance(text);replyAudio.voice=voice;replyAudio.onend=replyAudio.onerror=next;speechSynthesis.speak(replyAudio);return}
+ }
+ next()
+}
+function sceneChange(text){
+ if(!sceneMemory||!/\b(it|instead|change|slower|faster|longer|shorter|make that)\b/i.test(text))return "";
+ const cfg={...sceneMemory};let changed=false;
+ for(const [k,re] of [["color",/\b(blue|red|green|gold|purple|silver)\b/i],["shape",/\b(cube|ring|crystal)\b/i]]){
+  if(re.test(text)){cfg[k]=text.match(re)[1].toLowerCase();changed=true}
+ }
+ if(/slower|longer/i.test(text)){cfg.seconds=Math.min(10,cfg.seconds*2);changed=true}
+ if(/faster|shorter/i.test(text)){cfg.seconds=Math.max(1,Math.round(cfg.seconds/2));changed=true}
+ if(!changed)return "";
+ return "Animate a rotating "+cfg.color+" "+cfg.shape+(cfg.float?" floating":"")+" for "+cfg.seconds+" seconds in Blender.";
+}
+async function assist(text,epoch){
+ const question=/^(what|why|how|when|where|who|tell me|explain|describe|do you|is |did )/i.test(text);
+ const paint=!question&&(/\bpaint\b/i.test(text)||/\b(diagram|flowchart|flow chart)\b/i.test(text));
+ const diagram=paint&&/draw|diagram|flow|chart|sketch|map/i.test(text);
+ const cap=!question&&/\bcap\s*cut\b/i.test(text);
+ if(cap&&/edit|video|trim|clip|cut the|mirror|mute/i.test(text)){
+   switchPilot("video");$("clip").hidden=false;
+   $("action-info").textContent="Select an MP4 to edit locally with FFmpeg. CapCut opens separately. No file is imported or uploaded automatically.";
+   $("steps").replaceChildren();$("inspect").hidden=true;$("execute").hidden=false;$("execute").textContent="Open CapCut";
+   plan={editor:"CapCut"};return
+ }
+ if(cap||paint&&!diagram){plan={editor:paint?"Paint":"CapCut"};$("inspect").hidden=true;$("execute").hidden=false;$("execute").textContent="Open "+plan.editor;$("action-info").textContent="Open the installed desktop app?";return}
+ lockPilot(true);$("action-info").textContent=diagram?"Designing the diagram locally…":"Thinking on this PC…";
+ try{
+  const r=await request("/api/pilot-dialogue",{task:text,history:conversation,diagram});
+  if(epoch!==pilotEpoch||!pilotPanel.open)return;
+  if(diagram){
+   const image=flowImage(r);
+   $("studio-shot").src=image;$("studio-shot").hidden=false;
+   const opened=await request("/api/pilot-editor",{app:"Paint",approved:true,image:image.split(",")[1]});
+   if(epoch!==pilotEpoch)return;
+   const link=document.createElement("a");link.href=image;link.download="Diagram.png";link.textContent="Download PNG";$("results").append(link);
+   latestDiagram=r;conversation.push({role:"user",content:text},{role:"assistant",content:JSON.stringify(r)});
+   pilotReply("Created "+r.title+" and sent the PNG to Paint.");
+  }else{
+   conversation.push({role:"user",content:text},{role:"assistant",content:r.reply});conversation=conversation.slice(-8);
+   pilotReply(r.reply)
+  }
+ }catch(e){if(epoch===pilotEpoch)$("action-info").textContent=e.message}
+ finally{lockPilot(false)}
+}
+
+let widgetSession;
+function dropWidget(){
+ const old=widgetSession;widgetSession=null;
+ pilotPanel.classList.remove("native-badge");
+ if(old?.key)request("/api/pilot-widget",{op:"close",key:old.key}).catch(()=>{});
+}
+async function startWidget(){
+ dropWidget();
+ const session=widgetSession={};
+ pilotPanel.classList.add("native-badge");
+ try{
+  const {key}=await request("/api/pilot-widget",{op:"create"});
+  if(session!==widgetSession){request("/api/pilot-widget",{op:"close",key});return}
+  session.key=key;
+  const start=Date.now();
+  while(session===widgetSession&&pilotPanel.open){
+   const approve=!$("execute").hidden&&!working&&plan;
+   if(approve&&session.plan!==plan){session.plan=plan;session.token=crypto.randomUUID()}
+   if(!approve){session.token="";session.plan=null}
+   const listening=recording?.pilot&&!recording.stopped;
+   const status=recording?.pilot?(listening?"Listening":"Thinking"):working?"Working":approve?"Review":$("results").children.length?"Done":"Ready";
+   const caption=$("app-task").value;
+   const info=$("action-info").textContent;
+   const detail=[caption,$("steps").textContent?Array.from($("steps").children).map(x=>x.textContent).join("\n"):"",info,$("last-answer").textContent].filter((v,i,all)=>v&&all.indexOf(v)===i).join("\n\n").slice(0,4800);
+   session.result=$("results").querySelector("a")?.getAttribute("href")?.match(/^\/studio\/([a-f0-9-]{36})\.mp4$/)?.[1];
+   const state={status,caption,detail,files:!!session.result,token:session.token,expand:!!session.expand};session.expand=false;
+   const r=await request("/api/pilot-widget",{op:"sync",key,state});
+   if(session!==widgetSession)return;
+   for(const event of r.events){
+    if(event.op==="closed"||event.op==="stop"){pilotPanel.close();dropWidget();return}
+    if(event.op==="tools"){pilotPanel.classList.remove("native-badge");$("pilot-tools").open=true;window.focus()}
+    if(event.op==="typing"){hush();if(recording?.pilot)recording.finish(true)}
+    if(event.op==="files"&&session.result){request("/api/studio-show",{id:session.result}).catch(e=>$("action-info").textContent=e.message)}
+    if(event.op==="approve"&&event.text===session.token&&session.plan&&plan===session.plan&&!working){session.token="";$("execute").click()}
+    if(event.op==="speak"||event.op==="send"){
+     if(recording?.pilot)recording.finish(true);
+     if(working)stopPilot();
+     hush();const id=++pilotEpoch;
+     const resume=()=>{
+      if(session!==widgetSession||id!==pilotEpoch||!pilotPanel.open)return;
+      if(working){setTimeout(resume,150);return}
+      switchPilot("desktop");$("app-task").value=event.op==="send"?String(event.text).slice(0,1500):"";
+      if(event.op==="speak")dictate(true);else voiceRun()
+     };resume()
+    }
+   }
+   if(r.closed||(!r.ready&&Date.now()-start>8500)){
+     if(session.ready)pilotPanel.close();dropWidget();return
+   }
+   session.ready=r.ready;
+   await new Promise(resolve=>setTimeout(resolve,220));
+  }
+ }catch{if(session===widgetSession)dropWidget()}
+}
+window.addEventListener("pagehide",()=>{if(widgetSession?.key)navigator.sendBeacon("/api/pilot-widget",JSON.stringify({op:"close",key:widgetSession.key}))});

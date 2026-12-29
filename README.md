@@ -12,9 +12,23 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
-## Pilot 0.10 · Observe and recover
+## Ally Pilot 0.11 · Speak or type
 
-1. Open the compass, select a visible application, and keep it unobstructed. Use **Float** to put Pilot alongside it. Choose **Observe window before and after actions** for snapshots. Avoid sensitive windows and keep the pointer free.
+Click the compass beside your profile. On Windows a transparent, always-on-top flower appears near the upper right. The workspace requests the microphone immediately. Click the flower to type, press Enter to send, drag the flower to move it, or click the square to stop and close. Use Speak to interrupt a task with a new instruction. Details opens advanced controls in Code Ally. If the Windows widget cannot start, the in-app panel remains available.
+
+Speech is transcribed on this PC. The default hands-free mode acts after a pause and can listen again after an answer. Each capture lasts up to 30 seconds. Local voice playback depends on a compatible installed English voice. Turn off automatic action, spoken replies or follow-up listening in More controls. Check what Ally heard. Transcription may be inaccurate. Keep private details out of the microphone and screen preview.
+
+- **Open a browser.** Opens a temporary, isolated Firefox window, even when a different browser is named. Public sites require approval and run under read-only restrictions.
+- **Open Paint and draw a diagram of how rain forms.** The local model proposes ordered stages. Ally draws a PNG, saves it under state/diagrams and opens it in Microsoft Paint for editing.
+- **Open Blender and animate a spinning gold ring for two seconds.** Creates a new scene in a fresh Blender window. The scene script checks camera margins across the animation, adjusts framing, moves the pointer to the subject if Blender has focus, saves the editable scene and starts playback. A separate background process renders the video. Try “Make it blue” or “Slow it down” after completion. These create new versions. Use the results folder button to find the MP4 and .blend. Current objects are rings, cubes and crystals.
+- **Open CapCut and edit a video.** Confirm the editor launch. Under Details select a local MP4 and describe the cut. Ally can trim, mute, mirror and apply grayscale using FFmpeg. CapCut timeline operations and automatic import are not supported. CapCut is optional third-party software with its own privacy settings.
+- **What did we just discuss?** Short conversation history stays in the current Pilot session. Replies cannot execute arbitrary code.
+
+Stop prevents later steps and cancels an active render. It cannot undo an input or close an already opened app. Use a disposable window for automation. The visible Blender flow uses a trusted Python scene builder rather than generating scripts from speech. New files use separate job folders and never overwrite existing project files.
+
+## Advanced desktop controls
+
+1. Choose Details on the expanded flower and select a visible application. Keep it unobstructed. Choose **Observe window before and after actions** for snapshots. Avoid sensitive windows and keep the pointer free.
 2. Click the microphone and give one instruction such as “Type Aurora in Title, then click Preview, then click Next.” Check the transcript, target and exact steps before approving. Pilot checks the process and window again, hovers the real pointer, and rechecks the control. Some apps receive the final action through Windows accessibility APIs.
 3. If a named button arrives late or moves, Pilot can locate it again up to four times. **Repair rejected text** is opt-in. After a verified rejection the same identified, still-empty field can be set directly once. An ambiguous outcome stops the sequence. There is no automatic repeat of an uncertain click. Sensitive actions can require a second approval. Keep credentials and financial tasks out of automation.
 4. **Show screen** opens the system picker for a live local preview. Prefer sharing a single nonsensitive window. **Ask local vision** passes one reduced frame to local Qwen 3.5 4B. Its answer is advisory and never grants permission to click. **Stop screen** or closing Pilot ends capture. Stop cancels queued work but cannot undo actions already delivered.
@@ -23,7 +37,7 @@ This is bounded automation. Controls without accessible names, arbitrary drawing
 
 ## Voice workflows
 
-Open the compass beside your profile, choose **Windows app**, and click the microphone. Speak a command and pause for two seconds. The local transcript becomes a proposed plan. Review it before running. Uncheck **Plan when I finish speaking** for manual dictation. Click **Float** to keep Pilot in view. Stop cancels queued steps. An in-flight step can finish.
+Press the compass and speak, or click the flower and type. More controls includes manual dictation and application selection.
 
 Try these commands individually.
 
