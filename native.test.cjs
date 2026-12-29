@@ -35,3 +35,16 @@ test("Gmail and WinGet require single-use exact approvals",async t=>{
  const third=route({text:"Install Git"});
  route({text:"cancel"});assert.throws(()=>route({token:third.token}));
 });
+test("desktop workflows and web confirmations",()=>{
+ for(const s of ["Open Calculator and calculate 37 × 24","37 x 24","calculate 37 times 24","In Calculator, click Three, click Seven, click Multiply by, click Two, click Four, click Equals"])assert.equal(parse(s).expected,888);
+ assert.deepEqual(parse("Click Seven").keys,["Seven"]);
+ assert.equal(parse("Open Notepad and type Hello, world!").text,"Hello, world!");
+ assert.equal(parse("Type hello into Notepad").text,"hello");
+ assert.equal(parse("Open Paint and draw a circle").kind,"circle");
+ assert.equal(parse("Click Oval").kind,"oval");
+ assert.ok(parse("Open Wikipedia in isolated Firefox").review);
+ assert.ok(parse("Search Google for sunny days").review);
+ const normal=parse("Search Google for sunny days in regular Chrome");assert.ok(normal.review);assert.equal(normal.url,"https://www.google.com/search?q=sunny%20days");
+ assert.equal(parse("Do not open Calculator and calculate 1 + 1"),undefined);
+ assert.ok(parse("Search Google for my password").message);
+});

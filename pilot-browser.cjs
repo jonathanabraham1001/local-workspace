@@ -3,7 +3,7 @@ const {chromium,firefox}=require("../tools/node_modules/playwright");
 const {siteURL,publicIP}=require("./site-copy.cjs");
 const dns=require("node:dns").promises,https=require("node:https"),crypto=require("node:crypto");
 const sessions=new Map();
-async function start(url,engine){
+async function start(url,engine,query){
  const target=url?siteURL(url):null;
  const ip=target&&(await dns.resolve4(target.hostname)).find(publicIP);
  if(target&&!ip)throw Error("Public HTTPS address required.");
@@ -12,13 +12,26 @@ async function start(url,engine){
  try{
  const ctx=await browser.newContext({serviceWorkers:"block",acceptDownloads:false,viewport:{width:980,height:670}});
  await ctx.routeWebSocket("**/*",ws=>ws.close());
+ if(query){
+  if(typeof query!=="string"||query.length>600)throw Error("Shorten the search.");
+  const p=await ctx.newPage();
+  try{
+   const u=new URL("https://www.google.com/search");u.searchParams.set("q",query);
+   const res=await p.goto(u.href,{waitUntil:"domcontentloaded",timeout:26000});await p.waitForTimeout(1500);
+   const found=await p.locator("a h3").count();
+   const blocked=/unusual traffic|not a robot/i.test(await p.locator("body").innerText());
+   const status=blocked?"Google requests human verification. Complete it in the isolated window.":found?"Google returned "+found+" visible result headings.":"Google opened but results could not be verified. Check the browser for consent or verification ("+res?.status()+").";
+   const id=crypto.randomUUID(),timer=setTimeout(()=>browser.close().catch(()=>{}),900000);
+   browser.on("disconnected",()=>{clearTimeout(timer);sessions.delete(id)});sessions.set(id,{p,browser,target:u});return {id,status}
+  }catch(e){throw Error("Google navigation failed. Check connectivity.")}
+ }
  let budget=24e6;
  await ctx.route("**/*",async route=>{
   try{
    const req=route.request(),u=new URL(req.url());
    if(!target||u.origin!==target.origin||req.method()!=="GET"||u.username||u.password||u.search||budget<=0||!["document","stylesheet","image","font"].includes(req.resourceType()))return await route.abort();
    const {body,type}=await new Promise((resolve,reject)=>{
-    const r=https.get(u,{family:4,lookup:(_,opts,cb)=>cb(null,ip,4),timeout:10000},res=>{
+    const r=https.get(u,{headers:{"User-Agent":"AllyPilot/0.13 (https://github.com/jonathanabraham1001/local-workspace)"},family:4,lookup:(_,opts,cb)=>cb(null,ip,4),timeout:10000},res=>{
      if(res.statusCode!==200){res.resume();return reject(Error("Response blocked"))}
      const chunks=[];res.on("data",c=>{budget-=c.length;if(budget<0)r.destroy(Error("Limit"));else chunks.push(c)});
      res.on("error",reject);res.on("end",()=>resolve({body:Buffer.concat(chunks),type:res.headers["content-type"]||"text/plain"}));
@@ -38,7 +51,7 @@ async function start(url,engine){
 }
 module.exports=async function(body){
  if(body.approved!==true)throw Error("Review this browser task first.");
- if(body.op==="open")return start(body.url,body.engine);
+ if(body.op==="open")return start(body.url,body.engine,body.query);
  const session=sessions.get(body.id);if(!session)throw Error("Session closed. Open a new one.");
  const {p,target,browser}=session;
  if(body.op==="close"){await browser.close();return {status:"Closed"}}

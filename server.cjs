@@ -833,9 +833,10 @@ const app = http.createServer(async (req, res) => {
         const detect=body.pilot&&!body.partial&&fs.existsSync(vad);
         let result=await decode(model,detect).catch(e=>{if(detect)return decode(model,false);throw e});
         const incomplete=/^(?:(?:please|can you|could you) )?(?:open|launch|make|draw|start|create|open google|make a)[.!? ]*$/i;
-        if(body.pilot&&!body.partial&&fs.existsSync(turbo)&&(!result||incomplete.test(result))){
+        if(body.pilot&&!body.partial&&fs.existsSync(turbo)&&(!result||incomplete.test(result)||/\b(?:feels|fails)\b/i.test(result))){
           const alt=await decode(turbo,false).catch(()=>"");
-          if(alt&&alt.length>result.length&&!incomplete.test(alt))return sendJson(res,200,{text:alt,review:true});
+          if(alt&&/\b(?:feels|fails)\b/i.test(result)&&(/\bfails\b/i.test(alt)!==/\bfails\b/i.test(result)))return sendJson(res,200,{text:alt,review:true});
+          if(!/\b(?:feels|fails)\b/i.test(result)&&alt&&alt.length>result.length&&!incomplete.test(alt))return sendJson(res,200,{text:alt,review:true});
         }
         return sendJson(res,200,{text:result});
       }

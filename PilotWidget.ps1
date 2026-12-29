@@ -95,9 +95,20 @@ function Move-PilotPointer($m){
  $y=[math]::Min($b.Bottom-2,[math]::Max($b.Top+1,[int]$y))
  $script:movement=@{x=$x;y=$y;p=$p;last=$p;start=[datetime]::UtcNow;demo=($m.direction -eq 'demo')}
 }
+[xml]$haloXml=@"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Pilot pointer" Width="76" Height="76" WindowStyle="None" ResizeMode="NoResize" Background="{x:Null}" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" AllowsTransparency="True" Topmost="True" ShowActivated="False" ShowInTaskbar="False" Focusable="False" IsHitTestVisible="False">
+<Canvas><Ellipse Canvas.Left="8" Canvas.Top="8" Width="60" Height="60" Stroke="#4025EB94" StrokeThickness="8"/><Ellipse Canvas.Left="13" Canvas.Top="13" Width="50" Height="50" Stroke="#9024D988" StrokeThickness="4"/><Ellipse Canvas.Left="17" Canvas.Top="17" Width="42" Height="42" Stroke="#52FFAE" StrokeThickness="2"/><Path Data="M45,44 L49,67 55,60 61,71 66,68 60,57 70,57 Z" Fill="#08130F" Stroke="#6BFFB6" StrokeThickness="2" StrokeLineJoin="Round"/></Canvas></Window>
+"@
+$halo=[Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $haloXml))
 $motion=New-Object Windows.Threading.DispatcherTimer
 $motion.Interval=[TimeSpan]::FromMilliseconds(16)
 $motion.Add_Tick({
+ if($script:movement -or $script:driving){
+ $point=[Windows.Forms.Cursor]::Position
+ $scaleXY=[Windows.PresentationSource]::FromVisual($win).CompositionTarget.TransformFromDevice
+ $halo.Left=$point.X*$scaleXY.M11-38;$halo.Top=$point.Y*$scaleXY.M22-38
+ if(!$halo.IsVisible){$halo.Show()}
+ }elseif($halo.IsVisible){$halo.Hide()}
  $m=$script:movement
  if(!$m){return}
  $here=[Windows.Forms.Cursor]::Position
@@ -133,6 +144,7 @@ $timer.Add_Tick({
   if($line -eq 'exit'){$win.Close();return}
   $msg=$line|ConvertFrom-Json
   if($msg.close){$win.Close();return}
+  $script:driving=$msg.driving
   if($msg.motion){Move-PilotPointer $msg.motion}
   if($msg.cancelMotion){$script:movement=$null}
   if($msg.note -and $uiCard.Visibility -ne 'Visible'){
@@ -159,5 +171,6 @@ $timer.Add_Tick({
 $timer.Start()
 $win.Add_ContentRendered({Emit-PilotEvent 'ready'})
 [void]$win.ShowDialog()
+$halo.Close()
 $timer.Stop()
 

@@ -1048,6 +1048,7 @@ $("app-task").oninput=resetPlan;
 $("clip").onchange=()=>{resetPlan();if($("clip").files.length&&kindPilot==="video")$("inspect").click()};
 $("windows").onchange=()=>{resetPlan();clearFrame()};
 function stopPilot(){
+ if(location.port==="43126")request("/api/native",{stop:true}).catch(()=>{});
  hush();resuming=false;if(widgetSession){widgetSession.motion=null;widgetSession.cancelMotion=true}
  ++pilotEpoch;clearInterval(studioTimer);
  stopScreen();
@@ -1447,6 +1448,26 @@ $("app-task").addEventListener("beforeinput",()=>{hush();if(recording?.pilot){co
 const processTask=$("inspect").onclick;
 $("inspect").onclick=()=>{if(!$("pilot-tools").open&&kindPilot!=="video")return voiceRun();return processTask()};
 $("app-task").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!working)voiceRun()}};
+// During a spoken desktop job only, listen for interruption, never a second action.
+function watchForStop(onStop){
+ let stream,ctx,input,processor,done=false,busy=false,buf=[],last=0;
+ const close=()=>{done=true;processor?.disconnect();input?.disconnect();stream?.getTracks().forEach(t=>t.stop());if(ctx&&ctx.state!=="closed")ctx.close().catch(()=>{});};
+ navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}}).then(async media=>{
+ stream=media;if(done)return close();ctx=new AudioContext({sampleRate:16000});await ctx.resume();if(done)return close();
+ input=ctx.createMediaStreamSource(stream);processor=ctx.createScriptProcessor(1024,1,1);
+ processor.onaudioprocess=async e=>{
+  if(done||busy)return;const chunk=e.inputBuffer.getChannelData(0);buf.push(...chunk);
+  if(chunk.some(v=>Math.abs(v)>.022))last=buf.length;
+  if(buf.length>40000){buf.splice(0,1024);last=Math.max(0,last-1024)}
+  if(last<3200||buf.length-last<5100)return;
+  busy=true;const audio=wav(buf);buf=[];last=0;
+  try{const r=await request("/api/voice",{partial:true,pilot:true,audio});
+   if(!done&&/\b(?:stop|cancel|pause)\b/i.test(r.text)){close();onStop()}
+  }catch{}finally{busy=false}
+ };input.connect(processor);processor.connect(ctx.destination);
+ $("action-info").textContent="Working · listening for stop";
+ }).catch(close);return close
+}
 async function voiceRun(spoken=false){
  byVoice=spoken;
  hush();let text=$("app-task").value.trim();
@@ -1455,10 +1476,12 @@ async function voiceRun(spoken=false){
  if(handlePointer(text))return;
  if(location.search==="?pilot=standalone"){
   resetPlan();cancelled=false;
-  try{const r=await request("/api/native",{text});if(epoch!==pilotEpoch)return;
-   if(r.message&&!r.token&&spoken){pilotReply(r.message);return}
+  lockPilot(true);$("action-info").textContent="Working on your request…";
+  const endWatch=spoken&&/\b(?:calculator|calculate|times|notepad|paint|circle|oval|multiply)\b/i.test(text)?watchForStop(()=>{if(epoch===pilotEpoch)stopPilot()}):()=>{};
+try{const r=await request("/api/native",{text});if(epoch!==pilotEpoch)return;
+   if(r.message&&!r.token&&spoken){endWatch();pilotReply(r.message);return}
    if(r.message){$("action-info").textContent=r.message;if(r.token){plan={native:r.token};$("execute").hidden=false;$("inspect").hidden=true;$("execute").textContent="Approve"}return}
-  }catch(e){$("action-info").textContent=e.message;return}
+  }catch(e){if(epoch===pilotEpoch)$("action-info").textContent=e.message;return}finally{endWatch();lockPilot(false)}
  }
  if(/^(stop|cancel|pause)[.!]?$/i.test(text)){stopPilot();return}
  if(/\b(delete|overwrite|replace|deploy|sign in|log in|publish|pay|purchase|upload|send|email|account|credentials?|password|secret|billing|api key)\b/i.test(text)){
@@ -1520,7 +1543,9 @@ function flowImage({title,steps}){
  return c.toDataURL("image/png")
 }
 let resuming=false,byVoice=false,conversation=[],sceneMemory=null,latestDiagram=null,resumeTimer,replyAudio;
+let speechGeneration=0;
 function hush(){
+ ++speechGeneration;window.stopVoice?.().catch(()=>{});
  clearTimeout(resumeTimer);if(replyAudio){replyAudio.onend=replyAudio.onerror=null;window.speechSynthesis?.cancel()}replyAudio=null;
 }
 function pilotReply(text,resume=true){
@@ -1533,11 +1558,16 @@ function pilotReply(text,resume=true){
    },650)
  }};
  $("last-answer").textContent=text;
+ if(byVoice&&$("speak-back").checked&&window.localVoice){
+ const generation=++speechGeneration;
+ window.localVoice(text).then(ok=>{if(generation===speechGeneration){if(ok)next();else fallback()}}).catch(()=>{if(generation===speechGeneration)fallback()});return
+ }
+ fallback();function fallback(){
  if(byVoice&&$("speak-back").checked&&window.speechSynthesis){
   const voice=speechSynthesis.getVoices().find(v=>v.localService&&/^en/i.test(v.lang));
   if(voice){replyAudio=new SpeechSynthesisUtterance(text);replyAudio.voice=voice;replyAudio.onend=replyAudio.onerror=next;speechSynthesis.speak(replyAudio);return}
  }
- next()
+ next()}
 }
 function sceneChange(text){
  if(!sceneMemory||!/\b(it|instead|change|slower|faster|longer|shorter|make that)\b/i.test(text))return "";
@@ -1609,7 +1639,7 @@ async function startWidget(){
    session.result=$("results").querySelector("a")?.getAttribute("href")?.match(/^\/studio\/([a-f0-9-]{36})\.mp4$/)?.[1];
    const fresh=info!==session.lastInfo;session.lastInfo=info;
    const note=listening&&caption?caption.slice(-160):fresh&&!listening&&info&&info.length<800?info.slice(0,260):"";
-   const state={status,caption,detail,note,motion:session.motion,cancelMotion:session.cancelMotion,activity:working&&!recording?info.slice(0,45):"",files:!!session.result,token:session.token,expand:!!session.expand};session.expand=false;session.motion=null;session.cancelMotion=false;
+   const state={status,caption,detail,note,driving:working&&!recording&&/calculator|paint|circle|oval|click|press|type|draw|mouse|cursor/i.test(caption),motion:session.motion,cancelMotion:session.cancelMotion,activity:working&&!recording?info.slice(0,45):"",files:!!session.result,token:session.token,expand:!!session.expand};session.expand=false;session.motion=null;session.cancelMotion=false;
    const r=await request("/api/pilot-widget",{op:"sync",key,state});
    if(session!==widgetSession)return;
    for(const event of r.events){

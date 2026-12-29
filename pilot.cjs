@@ -25,6 +25,16 @@ async function main(){
  if(!test)await context.grantPermissions(["microphone"],{origin:url});
  const p=await context.newPage();
  if(test)p.on("pageerror",e=>console.error(e.message));
+ let speaking;
+ const quiet=()=>{if(speaking){speaking.kill();speaking=null}};
+ p.on("close",quiet);
+ await p.exposeFunction("stopVoice",quiet);
+ await p.exposeFunction("localVoice",text=>new Promise(resolve=>{
+  quiet();const cwd=path.join(__dirname,"state","speech"),exe=path.join(cwd,"runtime","Scripts","python.exe");
+  if(test||!fs.existsSync(exe))return resolve(false);
+  const c=speaking=spawn(exe,[path.join(__dirname,"pilot-speech.py")],{cwd,windowsHide:true,timeout:65000,stdio:["pipe","ignore","ignore"]});
+  c.once("error",()=>resolve(false));c.once("exit",code=>{if(c===speaking)speaking=null;resolve(code===0)});c.stdin.on("error",()=>{});c.stdin.end(String(text).slice(0,600));
+ }));
  let choosing=false;
  await p.exposeFunction("chooseVideo",async()=>{
   if(choosing)return;choosing=true;
@@ -47,7 +57,7 @@ async function main(){
    await wait(350)
  }
  await wait(400)
- }finally{await runtime.close()}
+ }finally{require("./native.cjs").cancel();await runtime.close()}
 }
 main().catch(e=>{
  fs.writeFileSync(path.join(__dirname,"state","startup-error.log"),String(e.message).slice(0,500));

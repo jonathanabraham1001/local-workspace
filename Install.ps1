@@ -22,7 +22,7 @@ foreach($item in @(@('node.exe','OpenJS.NodeJS.LTS'),@('git.exe','Git.Git'),@('p
   }
 }
 New-Item -ItemType Directory -Force -Path $dest,$tools,(Join-Path $dest 'state') | Out-Null
-foreach($file in 'native.cjs','pilot.cjs','Install-Pilot.ps1','PilotWidget.ps1','studio.cjs','pilot-browser.cjs','scene.py','site-copy.cjs','offline.js','CodeAlly.ico','Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
+foreach($file in 'pilot-actions.cjs','PilotDocument.ps1','pilot-speech.py','Install-Speech.ps1','native.cjs','pilot.cjs','Install-Pilot.ps1','PilotWidget.ps1','studio.cjs','pilot-browser.cjs','scene.py','site-copy.cjs','offline.js','CodeAlly.ico','Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
 }
 foreach($dir in 'public','template','fonts'){
@@ -49,6 +49,7 @@ if(!$CheckOnly){
 }
 if($CheckOnly){ & (Join-Path $dest 'Install-Pilot.ps1') -App $dest -Root (Join-Path $base 'PilotCheck') -CheckOnly }
 else{ & (Join-Path $dest 'Install-Pilot.ps1') -App $dest }
+if(!$CheckOnly -and (Read-Host 'Install optional local Piper voice (Lessac English, see README for terms)? Type YES or press Enter to skip') -eq 'YES'){ & (Join-Path $dest 'Install-Speech.ps1') -App (Join-Path $env:LOCALAPPDATA 'AllyPilot\app') }
 $folder=if($CheckOnly){$base}else{[Environment]::GetFolderPath('DesktopDirectory')}
 $link=Join-Path $folder 'Code Ally.lnk'
 if((Test-Path $link) -and !(Test-Path (Join-Path $base 'installed.flag'))){$link=Join-Path $folder 'Code Ally (local install).lnk'}

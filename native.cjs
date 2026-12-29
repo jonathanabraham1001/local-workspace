@@ -4,6 +4,13 @@ const apps={Chrome:"Google/Chrome/Application/chrome.exe",Brave:"BraveSoftware/B
 const packages={chrome:"Google.Chrome","google chrome":"Google.Chrome",brave:"Brave.Brave",vlc:"VideoLAN.VLC",blender:"BlenderFoundation.Blender",firefox:"Mozilla.Firefox","vs code":"Microsoft.VisualStudioCode","visual studio code":"Microsoft.VisualStudioCode","7-zip":"7zip.7zip",git:"Git.Git",obs:"OBSProject.OBSStudio"};
 function parse(input){
  const s=input.trim().replace(/[.!?]+$/,"").replace(/^(?:hey )?(?:ally|ali|pilot)[, ]+/i,"").replace(/^(?:(?:can|could|would|will) you )?(?:please[, ]+)?/i,"").replace(/(?:[, ]+(?:for me|please))+$/i,"");
+ const normalSearch=s.match(/^(?:search (?:google )?for|google) (.+?) in (?:my |regular |normal )?(?:google )?chrome$/i);
+ if(normalSearch&&!/password|secret|credential|api key|token/i.test(normalSearch[1]))return {app:"Chrome",url:"https://www.google.com/search?q="+encodeURIComponent(normalSearch[1]),review:"Send “"+normalSearch[1]+"” to Google in regular Chrome? Your current profile and history may be used."};
+ const actionPlan=require("./pilot-actions.cjs").parse(s);
+ if(actionPlan){
+ if(actionPlan.kind==="note"){const raw=input.trim().match(/(?:type|write|enter) (.+?)(?: (?:in|into) (?:a new )?notepad[.!?]?)?$/i);if(raw)actionPlan.text=raw[1].replace(/^["“](.*)["”][.]?$/,"$1");}
+ if(actionPlan.kind==="search"&&/password|secret|credential|api key|token/i.test(actionPlan.query))return {message:"Keep private information out of searches."};
+ return actionPlan}
  const install=s.match(/^install (.+)$/i);
  if(install){
   const name=install[1],id=Object.hasOwn(packages,name.toLowerCase())?packages[name.toLowerCase()]:/^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i.test(name)?name:null;
@@ -26,27 +33,34 @@ function executable(app){
  if(!file)throw Error(app+" was not found on this PC.");
  return file
 }
+let active;
+function cancel(){active?.abort();pending=null}
 function run(plan){
+ if(plan.kind){if(active)throw Error("Still stopping the previous action.");const controller=active=new AbortController();return require("./pilot-actions.cjs").run(plan,controller.signal).finally(()=>{if(active===controller)active=null})}
  const file=executable(plan.id?"WinGet":plan.app);
  return new Promise((resolve,reject)=>{
  const child=spawn(file,plan.id?["install","--exact","--id",plan.id,"--source","winget","--interactive"]:plan.url?[plan.url]:[],{cwd:path.dirname(file),stdio:"ignore",detached:true,windowsHide:false});
  child.once("error",reject);
  if(plan.id)child.once("exit",code=>resolve({message:code===0?"WinGet installed "+plan.id:"WinGet did not confirm installation ("+code+"). Check Windows prompts or existing versions."}));
- else child.once("spawn",()=>{child.unref();resolve({message:"Requested "+plan.app+(plan.url?" with Gmail. Check the account in Chrome.":"." )})});
+ else child.once("spawn",()=>{child.unref();resolve({message:"Requested "+plan.app+(plan.url?.startsWith("https://www.google.com/")?" with Google Search.":plan.url?" with Gmail. Check the account in Chrome.":"." )})});
  })
 }
-let pending;
+let pending,notepadUntil=0;
 function route(body){
+ if(body.stop){cancel();return {stopped:true}}
  if(body.token){
  const p=pending;
  if(!p||p.token!==body.token||p.until<Date.now())throw Error("Expired request. Ask again.");
  pending=null;return run(p.plan)
  }
  pending=null;
- const plan=parse(String(body.text||"").slice(0,1600));
+ const input=String(body.text||"").slice(0,1600).trim();
+ let plan=parse(input);
+ if(!plan&&notepadUntil>Date.now()&&/^(?:type|write|enter) .+/i.test(input))plan=parse("Open Notepad and "+input);
+ notepadUntil=/^(?:please )?(?:open|launch|start) notepad[.!]?$/i.test(input)||plan?.kind==="note"?Date.now()+120000:0;
  if(!plan)return {};
  if(plan.message)return plan;
  if(plan.review){pending={token:randomUUID(),until:Date.now()+120000,plan};return {token:pending.token,message:plan.review}}
  return run(plan)
 }
-module.exports={parse,route,executable};
+module.exports={parse,route,executable,cancel};

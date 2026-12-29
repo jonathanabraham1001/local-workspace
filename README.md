@@ -12,7 +12,16 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
-## Ally Pilot 0.12 · Standalone desktop assistant
+## Ally Pilot 0.13 · Standalone desktop assistant
+
+Pilot marks pointer activity with green rings and a black arrow. The original Windows cursor stays visible. Try these commands on Windows 11 with English controls.
+
+- **Open Calculator and calculate 37 × 24** starts a fresh calculation and checks the displayed result.
+- **Open Notepad and type Hello, world!** writes to a new draft backed by a blank temporary file. Save it to keep your work. Existing documents are left alone.
+- **Draw a circle in Paint** selects Oval in a new Paint window, drags and checks the outline. Keep the toolbar visible and leave the mouse free.
+- **Search Google for solar energy** asks before searching in a temporary Chrome profile. Google may require human verification. Add **in regular Chrome** to request your normal profile after confirmation. **Open Wikipedia in isolated Firefox** opens a restricted page.
+- During a spoken Calculator, Paint or Notepad workflow, Pilot listens locally for stop, pause or cancel. An input already delivered may finish. Other instructions wait until the next turn. This is speech recognition, not speaker authentication.
+- Optional [Piper](https://github.com/OHF-Voice/piper1-gpl) replies use a separate local Python environment. Review the [Lessac voice model card and dataset terms](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/lessac/medium/MODEL_CARD) before installing. Weights are downloaded separately.
 
 Open **Ally Pilot** from its own desktop shortcut or the compass in Code Ally. You can close either app independently. Allow microphone access for offline voice, or click the green flower to type. Drag to reposition. Click the square to close. Windows or an installer can continue actions already started.
 
