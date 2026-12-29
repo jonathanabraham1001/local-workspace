@@ -2,7 +2,7 @@
 
 **[Install Code Ally for Windows](https://github.com/jonathanabraham1001/local-workspace/releases/latest/download/Code-Ally-Setup.exe)** · **[Download ZIP](https://github.com/jonathanabraham1001/local-workspace/releases/latest/download/Code-Ally-Windows.zip)** · [Releases and checksums](https://github.com/jonathanabraham1001/local-workspace/releases)
 
-Download **Code-Ally-Setup.exe**, open it and read the prompts. This unsigned Windows installer extracts its bundled source, asks before installing dependencies and creates a desktop shortcut. Windows may warn about an unknown publisher. Check the release SHA-256 before running. For the source ZIP instead, follow these steps.
+Download **Code-Ally-Setup.exe**, open it and read the prompts. This unsigned Windows installer extracts its bundled source, asks before installing dependencies and creates separate Code Ally and Ally Pilot desktop shortcuts. Windows may warn about an unknown publisher. Check the release SHA-256 before running. For the source ZIP instead, follow these steps.
 
 1. Download the ZIP and choose **Extract All** in File Explorer.
 2. Double-click **Install Code Ally.cmd** and type **YES**. Keep the setup window open while it downloads the tools and model.
@@ -12,13 +12,19 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
-## Ally Pilot 0.11 · Speak or type
+## Ally Pilot 0.12 · Standalone desktop assistant
 
-Click the compass beside your profile. On Windows a transparent, always-on-top mint green flower appears near the upper right. The workspace requests the microphone immediately. Click the flower to type, press Enter to send, drag the flower to move it, or click the square to stop and close. Use Speak to interrupt a task with a new instruction. Details opens advanced controls in Code Ally. If the Windows widget cannot start, the in-app panel remains available.
+Open **Ally Pilot** from its own desktop shortcut or the compass in Code Ally. You can close either app independently. Allow microphone access for offline voice, or click the green flower to type. Drag to reposition. Click the square to close. Windows or an installer can continue actions already started.
+
+- **Move my mouse 200 pixels right** or **move the pointer to the center**. Move it yourself to interrupt. For an accessible app try **In Calculator, click Seven**. Review the proposed action.
+- **Open Gmail for name@example.com in Chrome** asks before handing the address to Google. Check the selected account yourself. Pilot cannot switch Chrome profiles or verify sign-in.
+- **Install VLC** or **Install Publisher.Package** requires approval. WinGet uses the online winget catalog. Verify the exact ID and any publisher or license prompts before accepting.
+- **MP4** opens a local picker for FFmpeg editing. It does not operate the CapCut timeline.
+- Run the routing checks with `node --test native.test.cjs`.
 
 Speech is transcribed on this PC. The default hands-free mode acts after a pause and can listen again after an answer. Each capture lasts up to 30 seconds. Local voice playback depends on a compatible installed English voice. Turn off automatic action, spoken replies or follow-up listening in More controls. Check what Ally heard. Transcription may be inaccurate. Keep private details out of the microphone and screen preview.
 
-- **Open a browser.** Opens a temporary, isolated Firefox window, even when a different browser is named. Public sites require approval and run under read-only restrictions.
+- **Open the browser** starts normal Google Chrome. **Open Brave** starts normal Brave. These launches use your normal settings. Browser automation runs separately in temporary profiles.
 - **Open Paint and draw a diagram of how rain forms.** The local model proposes ordered stages. Ally draws a PNG, saves it under state/diagrams and opens it in Microsoft Paint for editing.
 - **Open Blender and animate a spinning gold ring for two seconds.** Creates a new scene in a fresh Blender window. The scene script checks camera margins across the animation, adjusts framing, moves the pointer to the subject if Blender has focus, saves the editable scene and starts playback. A separate background process renders the video. Try “Make it blue” or “Slow it down” after completion. These create new versions. Use the results folder button to find the MP4 and .blend. Current objects are rings, cubes and crystals.
 - **Open CapCut and edit a video.** Confirm the editor launch. Under Details select a local MP4 and describe the cut. Ally can trim, mute, mirror and apply grayscale using FFmpeg. CapCut timeline operations and automatic import are not supported. CapCut is optional third-party software with its own privacy settings.
@@ -41,7 +47,7 @@ Press the compass and speak, or click the flower and type. More controls include
 
 Try these commands individually.
 
-- “Open a browser, then type hello world, then click Preview.” This opens an offline notes page in a temporary Firefox profile. Copy your notes before the 15-minute timeout.
+- “Open a browser, then type hello world, then click Preview.” This opens an offline notes page in a temporary browser profile. Copy your notes before the 15-minute timeout.
 - “Open Calculator, then calculate 2 plus 3.” Use digits and an English standard Windows Calculator. The result must match the display.
 - “Open example.com, then find documentation examples.” Review the hostname. Public mode reads static public HTTPS pages on one host. No site scripts, forms, cookies, query strings or account interactions. Some sites will fail.
 - “Mute this video and keep the first second.” Choose a local MP4, plan the edit, then review the settings before rendering.

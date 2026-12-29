@@ -30,6 +30,7 @@ public static class PilotPipe {
 <TextBlock Name="State" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Text="Listening" Margin="0,0,8,0"/>
 <Button Name="Stop" AutomationProperties.Name="Stop Pilot" Background="#FAFAFC" Padding="0" Width="17" Height="17" ToolTip="Stop"><Border CornerRadius="1.5" Background="#343339" Width="7" Height="7"/></Button>
 </StackPanel></Border>
+<Border Name="Note" Background="#E2101012" HorizontalAlignment="Center" MaxWidth="255" Padding="11,7" CornerRadius="13" Margin="0,3" Visibility="Collapsed"><TextBlock Name="Notice" Foreground="#FFFFFF" TextWrapping="Wrap" FontSize="13"/></Border>
 <Border Name="Card" Visibility="Collapsed" Width="322" Padding="14" CornerRadius="20" Background="#FC1D1D20" BorderBrush="#49494D" BorderThickness="1" Margin="0,5,0,0">
 <StackPanel>
 <DockPanel><Button Name="Close" DockPanel.Dock="Right" Padding="8,2" Content="×" ToolTip="Close Pilot"/><TextBlock FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Text="Ally Pilot"/></DockPanel>
@@ -37,12 +38,12 @@ public static class PilotPipe {
 <Button Name="Files" Visibility="Collapsed" Content="Show video and scene in folder" Margin="0,0,0,8"/>
 <TextBox Name="Input" MaxLength="1500" Background="#2C2D31" Foreground="White" CaretBrush="White" BorderThickness="0" Padding="10" TextWrapping="Wrap" MaxHeight="96" VerticalScrollBarVisibility="Auto" FontSize="14" ToolTip="Type a message and press Enter" AutomationProperties.Name="Message Ally"/>
 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-<Button Name="Mic" Content="Speak" Margin="0,0,5,0"/><Button Name="Tools" Content="Details" Margin="0,0,5,0"/><Button Name="Send" Background="#255748" Content="Send"/><Button Name="Approve" Background="#137A58" Margin="5,0,0,0" Content="Approve" Visibility="Collapsed"/>
+<Button Name="Mic" Content="Speak" Margin="0,0,5,0"/><Button Name="Tools" Content="MP4" Margin="0,0,5,0"/><Button Name="Send" Background="#255748" Content="Send"/><Button Name="Approve" Background="#137A58" Margin="5,0,0,0" Content="Approve" Visibility="Collapsed"/>
 </StackPanel></StackPanel></Border>
 </StackPanel></Window>
 "@
 $win=[Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $x))
-foreach($name in 'Card','Orb','Pill','State','Input','Reply','Stop','Close','Send','Files','Approve','Tools','Mic'){Set-Variable -Name ("ui"+$name) -Value $win.FindName($name)}
+foreach($name in 'Note','Notice','Card','Orb','Pill','State','Input','Reply','Stop','Close','Send','Files','Approve','Tools','Mic'){Set-Variable -Name ("ui"+$name) -Value $win.FindName($name)}
 $work=[Windows.SystemParameters]::WorkArea
 $win.Left=$work.Right-164
 $win.Top=$work.Top+64
@@ -73,6 +74,56 @@ $uiInput.Add_PreviewKeyDown({if($_.Key -eq 'Return'){$_.Handled=$true;Send-Messa
 $uiInput.Add_TextChanged({if($uiInput.Text.Length -gt 0 -and !$script:typing){$script:typing=$true;Emit-PilotEvent 'typing'};if(!$uiInput.Text){$script:typing=$false}})
 $win.Add_KeyDown({if($_.Key -eq 'Escape'){$win.Close()}})
 $win.Add_Closed({Emit-PilotEvent 'closed'})
+
+Add-Type -AssemblyName System.Windows.Forms
+$script:movement=$null
+$script:noteUntil=[datetime]::MinValue
+function Move-PilotPointer($m){
+ $p=[Windows.Forms.Cursor]::Position
+ $b=[Windows.Forms.Screen]::FromPoint($p).Bounds
+ $x=$p.X;$y=$p.Y
+ $dx=[int]$m.amount
+ switch($m.direction){
+  'left' {$x-=$dx}
+  'right' {$x+=$dx}
+  'up' {$y-=$dx}
+  'down' {$y+=$dx}
+  'point' {$x=[int]$m.x;$y=[int]$m.y}
+  default {$x=$b.Left+[int]($b.Width/2);$y=$b.Top+[int]($b.Height/2)}
+ }
+ $x=[math]::Min($b.Right-2,[math]::Max($b.Left+1,[int]$x))
+ $y=[math]::Min($b.Bottom-2,[math]::Max($b.Top+1,[int]$y))
+ $script:movement=@{x=$x;y=$y;p=$p;last=$p;start=[datetime]::UtcNow;demo=($m.direction -eq 'demo')}
+}
+$motion=New-Object Windows.Threading.DispatcherTimer
+$motion.Interval=[TimeSpan]::FromMilliseconds(16)
+$motion.Add_Tick({
+ $m=$script:movement
+ if(!$m){return}
+ $here=[Windows.Forms.Cursor]::Position
+ if([math]::Abs($here.X-$m.last.X)+[math]::Abs($here.Y-$m.last.Y) -gt 7){
+  $script:movement=$null;Emit-PilotEvent 'moved' 'Stopped because you moved the mouse.';return
+ }
+ $time=([datetime]::UtcNow-$m.start).TotalMilliseconds
+ $v=[math]::Min(1.0,$time/850.0);$ease=$v*$v*(3-2*$v)
+ $px=$m.p.X+($m.x-$m.p.X)*$ease;$py=$m.p.Y+($m.y-$m.p.Y)*$ease
+ $done=$v -ge 1
+ if($m.demo -and $done){
+  $u=[math]::Min(1.0,($time-850)/1300)
+  $px+=125*[math]::Sin(2*[math]::PI*$u)
+  $py+=68*[math]::Sin(4*[math]::PI*$u);$done=$u -ge 1
+ }
+ $point=New-Object Drawing.Point([int]$px,[int]$py)
+ [Windows.Forms.Cursor]::Position=$point
+ $m.last=[Windows.Forms.Cursor]::Position
+ if($done){
+  $script:movement=$null
+  if($m.last.X -eq $m.x -and $m.last.Y -eq $m.y){Emit-PilotEvent 'moved' ("Pointer at "+$m.x+", "+$m.y+".")}
+  else{Emit-PilotEvent 'moved' 'Windows blocked the cursor move.'}
+ }
+})
+$motion.Start()
+
 [PilotPipe]::Start()
 $timer=New-Object Windows.Threading.DispatcherTimer
 $timer.Interval=[TimeSpan]::FromMilliseconds(95)
@@ -82,7 +133,17 @@ $timer.Add_Tick({
   if($line -eq 'exit'){$win.Close();return}
   $msg=$line|ConvertFrom-Json
   if($msg.close){$win.Close();return}
+  if($msg.motion){Move-PilotPointer $msg.motion}
+  if($msg.cancelMotion){$script:movement=$null}
+  if($msg.note -and $uiCard.Visibility -ne 'Visible'){
+   $uiNotice.Text=$msg.note;$uiNote.Visibility='Visible'
+   $script:noteUntil=[datetime]::Now.AddSeconds(8)
+   $win.UpdateLayout()
+   if($win.Left+$win.ActualWidth -gt $work.Right){$win.Left=$work.Right-$win.ActualWidth-8}
+   if($win.Top+$win.ActualHeight -gt $work.Bottom){$win.Top=$work.Bottom-$win.ActualHeight-8}
+  }
   $uiState.Text=$msg.status
+  if($msg.status -eq "Working" -and $msg.activity){$uiState.Text=$msg.activity}
   $uiReply.Text=$msg.detail
   $uiPill.ToolTip=$msg.detail
   $uiOrb.ToolTip=if($msg.caption){$msg.caption}else{'Ally Pilot · Click to type or drag to move'}
@@ -91,6 +152,7 @@ $timer.Add_Tick({
   if(($msg.token -and $msg.token -ne $script:token) -or $msg.expand){Show-PilotCard $true}
   $script:token=$msg.token
  }
+ if([datetime]::Now -gt $script:noteUntil -or $uiCard.Visibility -eq "Visible"){$uiNote.Visibility="Collapsed"}
  $scale=if($uiState.Text -match 'Listening|Working'){.96+.04*[math]::Sin([DateTime]::Now.TimeOfDay.TotalSeconds*4)}else{1}
  $uiOrb.RenderTransform.ScaleX=$scale;$uiOrb.RenderTransform.ScaleY=$scale
 })
@@ -98,3 +160,4 @@ $timer.Start()
 $win.Add_ContentRendered({Emit-PilotEvent 'ready'})
 [void]$win.ShowDialog()
 $timer.Stop()
+

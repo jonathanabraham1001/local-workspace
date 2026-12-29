@@ -757,6 +757,7 @@ async function dictate(pilot){
     const gain=Math.min(9,Math.max(1,.12/energy));
     const result = await request("/api/voice",{audio:wav(audio.map(x=>x*gain)),partial,pilot:!!pilot});
     if (recording !== session || selectedChat !== chatId || (partial && session.stopped) || !result.text) return false;
+    session.review=result.review===true;
     field.value = [before.trimEnd(),result.text].filter(Boolean).join(" ").slice(0,field.maxLength);
     field.style.height=Math.min(210,field.scrollHeight)+"px";field.scrollTop = field.scrollHeight;
     return true;
@@ -779,8 +780,9 @@ async function dictate(pilot){
       if (recording !== session) return;
       const ok = await transcribe(false);
       if (recording !== session) return;
-      if(ok&&pilot&&$("speech-plan").checked&&pilotPanel.open){const epoch=pilotEpoch;setTimeout(()=>{if(epoch===pilotEpoch&&pilotPanel.open&&!working&&!recording)voiceRun(true)},0)}
-      notice = ok ? "Review before sending." : "No clear speech. Check your input device.";
+      if(ok&&pilot&&!session.review&&$("speech-plan").checked&&pilotPanel.open){const epoch=pilotEpoch;setTimeout(()=>{if(epoch===pilotEpoch&&pilotPanel.open&&!working&&!recording)voiceRun(true)},0)}
+      if(session.review&&widgetSession)widgetSession.expand=true;
+      notice = session.review?"Second voice pass · check the transcript and confirm before running.":ok ? "Review before sending." : "No clear speech. Check your input device.";
       if(!pilot)field.focus();
     } catch(e){ if(recording === session) notice = e.message; }
     finally { reset(); }
@@ -1043,7 +1045,7 @@ $("app-task").oninput=resetPlan;
 $("clip").onchange=()=>{resetPlan();if($("clip").files.length&&kindPilot==="video")$("inspect").click()};
 $("windows").onchange=()=>{resetPlan();clearFrame()};
 function stopPilot(){
- hush();resuming=false;
+ hush();resuming=false;if(widgetSession){widgetSession.motion=null;widgetSession.cancelMotion=true}
  ++pilotEpoch;clearInterval(studioTimer);
  stopScreen();
  followUp=null;if(recording?.pilot){recording.finish(true);return}cancelled=true;renderController?.abort();
@@ -1056,6 +1058,7 @@ $("computer").addEventListener("cancel",e=>{if(working){e.preventDefault();stopP
 $("computer-close").onclick=()=> $("computer").close();
 $("computer").onclose=()=>{dropWidget();stopPilot();clearFrame();if(floating)floating.close();$("clip").value=""};
 $("computer-btn").onclick=async()=>{
+ if(location.port!=="43126"){const r=await request("/api/launch-independent",{});if(r.started)return}
  if(widgetSession){widgetSession.expand=true;return}if(floating){floating.focus();return}if(working||recording)return;
  conversation=[];sceneMemory=null;latestDiagram=null;$("last-answer").textContent="";$("app-task").value="";$("pilot-tools").open=false;switchPilot("desktop");$("windows").replaceChildren();$("second-app").replaceChildren();windows=[];pilotPanel.show();
  startWidget();dictate(true);};
@@ -1069,14 +1072,14 @@ async function refreshApps(){windows=[];$("second-app").replaceChildren();$("swi
 $("inspect").onclick=async()=>{
  let w=windows[$("windows").value],task=$("app-task").value.trim(),file=$("clip").files[0];
  if(kindPilot==="desktop"&&task){
-  if(/\b(video|clip|mp4)\b/i.test(task)&&/\b(trim|mute|mirror|edit|grayscale|cut|keep)\b/i.test(task)){switchPilot("video");if(!file){$("action-info").textContent="Select the local MP4, then choose Plan task. Your instruction is saved.";return}}
+  if(/\b(video|clip|mp4)\b/i.test(task)&&/\b(trim|mute|mirror|edit|grayscale|cut|keep)\b/i.test(task)){switchPilot("video");if(!file){$("action-info").textContent="Click MP4 to select a local video. Your instruction is saved.";return}}
   else if(/\b(cube|ring|crystal)\b/i.test(task)&&/\b(3d|spin|spinning|rotate|rotating|animation|animate|blender)\b/i.test(task))switchPilot("animation");
   else if(!w||/^(?:please )?(?:open|launch|start|visit|browse|go to) /i.test(task)){
     resetPlan();cancelled=false;try{const ops=workflow(task);if(ops?.length){plan={ops};for(const step of ops){const li=document.createElement("li");li.textContent=step.label;$("steps").append(li)}$("action-info").textContent="Review all steps before starting. Browser sessions are separate from your profile.";$("execute").textContent="Approve and run";$("execute").hidden=false;$("inspect").hidden=true;return}}catch(e){$("action-info").textContent=e.message;return}
   }
  }
  if(kindPilot==="desktop"&&!$("second-app").value&&/then switch apps/i.test(task)){$("action-info").textContent="Choose a second app first.";return}
- if(!task||kindPilot==="desktop"&&!w){$("action-info").textContent=kindPilot==="desktop"?"Try “Open Blender and animate a spinning gold ring.” For other apps, use More controls.":"Describe your edit or animation first.";return;}
+ if(!task||kindPilot==="desktop"&&!w){$("action-info").textContent=kindPilot==="desktop"?"Try “Open Blender and animate a spinning gold ring.” For a visible app, say “In Calculator, click Seven.”":"Describe your edit or animation first.";return;}
  if(kindPilot==="video"&&(!file||file.size>32*1024*1024)){$("action-info").textContent="Choose an MP4 up to 32 MB.";return;}
  resetPlan();cancelled=false;
  if(kindPilot==="desktop"&&$("second-app").value){
@@ -1105,7 +1108,7 @@ $("execute").onclick=async()=>{
  lockPilot(true);$("execute").hidden=true;
  const info=$("action-info");
  try{
-  if(plan.editor){const app=plan.editor;await request("/api/pilot-editor",{app,approved:true});info.textContent=app+" launch requested."+(app==="CapCut"?" Select an MP4 here to edit with local FFmpeg.":"");}else if(plan.ops){await runWorkflow(plan.ops)}else if(plan.actions){
+  if(plan.native){info.textContent="Starting…";info.textContent=(await request("/api/native",{token:plan.native})).message}else if(plan.editor){const app=plan.editor;await request("/api/pilot-editor",{app,approved:true});info.textContent=app+" launch requested."+(app==="CapCut"?" Click MP4 to edit with local FFmpeg.":"");}else if(plan.ops){await runWorkflow(plan.ops)}else if(plan.actions){
    if($("live-frame").checked&&!plan.next)await showFrame(false);
    while(!cancelled&&plan.next<plan.actions.length){
     const action=plan.actions[plan.next];
@@ -1339,10 +1342,10 @@ function workflow(text){
    const program=m[1][0].toUpperCase()+m[1].slice(1).toLowerCase();
    ops.push({op:"launch",program,label:"Launch "+program});continue
   }
-  if((m=t.match(/^(?:open|launch|start|browse|visit|go to)\s+(?:(?:a|the|an) )?(?:(?:private|isolated|new|web) )?(?:(?:browser|firefox)(?:\s+(?:at|on|to))?\s*)?(?:(?:https:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s]*)?))?$/i))){
+  if((m=t.match(/^(?:open|launch|start|browse|visit|go to)\s+(?:(?:a|the|an) )?(?:(?:private|isolated|new|web) )?(?:(?:browser|firefox|chrome|edge)(?:\s+(?:at|on|to))?\s*)?(?:(?:https:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s]*)?))?$/i))){
    const url=m[1]?"https://"+m[1]:"";
-   if(!url&&!/browser|firefox/i.test(t))return null;
-   ops.push({op:"open",url,label:url?"Read only · "+url:"Open isolated Firefox · Local notes"});continue
+   if(!url&&!/browser|firefox|chrome|edge/i.test(t))return null;
+   const engine=/^(?:open|launch|start) chrome\b/i.test(t)?"chrome":/^(?:open|launch|start) edge\b/i.test(t)?"edge":"firefox";ops.push({op:"open",url,engine,label:"Isolated "+(engine==="chrome"?"Google Chrome":engine==="edge"?"Edge":"Firefox")+" · "+(url||"Local notes")});continue
   }
   if(ops.at(-1)?.program==="Calculator"&&(m=t.match(/^(?:calculate|compute|add|work out|enter)\s+(\d{1,4})\s*(plus|minus|times|multiplied by|[+*-])\s*(\d{1,4})$/i))){
    const op=({plus:"+",minus:"-",times:"*","multiplied by":"*"})[m[2].toLowerCase()]||m[2];
@@ -1446,12 +1449,25 @@ async function voiceRun(spoken=false){
  hush();let text=$("app-task").value.trim();
  if(!text||working)return;
  const epoch=++pilotEpoch;
+ if(handlePointer(text))return;
+ if(location.search==="?pilot=standalone"){
+  resetPlan();cancelled=false;
+  try{const r=await request("/api/native",{text});if(epoch!==pilotEpoch)return;
+   if(r.message){$("action-info").textContent=r.message;if(r.token){plan={native:r.token};$("execute").hidden=false;$("inspect").hidden=true;$("execute").textContent="Approve"}return}
+  }catch(e){$("action-info").textContent=e.message;return}
+ }
  if(/^(stop|cancel|pause)[.!]?$/i.test(text)){stopPilot();return}
  if(/\b(delete|overwrite|replace|deploy|sign in|log in|publish|pay|purchase|upload|send|email|account|credentials?|password|secret|billing|api key)\b/i.test(text)){
   $("action-info").textContent="Sensitive instruction paused. Use manual controls and review the exact action.";return;
  }
   if(/^(open|make|create|draw|launch|start)[.!]?$/i.test(text)){pilotReply("Which app and task did you have in mind?");return}
- if(/^(?:(?:please )?(?:open|launch|start) )?(?:a |the |my )?(?:web )?(?:browsers?|firefox|chrome|edge)[.!]?$/i.test(text)){text="Open a browser";$("app-task").value=text}
+ const targeted=text.match(/^in (.{1,80}?)[, ]+((?:click|press|type) .+)$/i);
+ if(targeted){switchPilot("desktop");await refreshApps();if(epoch!==pilotEpoch)return;
+ const key=targeted[1].toLowerCase(),matches=windows.filter(w=>[w.title,w.app.replace(/\.exe$/i,"")].some(name=>name.toLowerCase()===key));
+ if(matches.length!==1){$("action-info").textContent="Name one visible window by its exact title.";return}
+ $("windows").value=String(windows.indexOf(matches[0]));$("app-task").value=targeted[2];return processTask()}
+ const launch=text.match(/^(?:(?:hey\s+)?(?:ally|ali)[, ]+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:open(?:\s+up)?|launch|start|bring up|pull up)\s+(?:(?:a|the|my|new|private|isolated)\s+)*(?:(?:google\s+)?(chrome)|(?:microsoft\s+)?(edge)|firefox|(?:web\s+)?browsers?)(?:\s+browser)?(?:\s+(?:for me|please))?[.!?]*(.*)$/i);
+ if(launch){text="Open "+(launch[1]?"Chrome":launch[2]?"Edge":"browser")+launch[3];$("app-task").value=text}
  if(/^(?:please )?(?:open |start |launch )?(?:blender)[.!]?$/i.test(text)){$("app-task").value=text="Open Blender"}
  if(!/\b(no|not|never|without|except|don.t|cancel)\b/i.test(text)){
   const revision=sceneChange(text);if(revision){text=revision;$("app-task").value=revision}
@@ -1464,7 +1480,7 @@ async function voiceRun(spoken=false){
  if(cancelled||epoch!==pilotEpoch||!pilotPanel.open||!plan||$("execute").hidden)return;
  const safe=!/\b(not|never|without|except|no|don.t|cancel)\b/i.test(text)&&plan.ops?.every(o=>o.op==="math"||o.op==="open"&&!o.url||o.op==="launch"&&["Calculator","Blender"].includes(o.program))||
   (kindPilot==="animation"&&/\b(cube|crystal|ring)\b/i.test(text)&&!/\b(not|never|without|don't|except|instead|only|no)\b/i.test(text));
- if(safe){const browser=plan.ops?.some(o=>o.op==="open");await $("execute").onclick();if(browser&&!cancelled&&lastBrowser&&$("action-info").textContent.startsWith("Finished"))pilotReply("The private browser is ready.")}
+ if(safe){const browser=plan.ops?.some(o=>o.op==="open");await $("execute").onclick();if(browser&&!cancelled&&lastBrowser&&$("action-info").textContent.startsWith("Finished"))pilotReply("The isolated "+(text.match(/Chrome|Edge/i)?.[0]||"browser")+" window is ready.")}
  else{$("pilot-status").textContent="Waiting for approval";$("execute").textContent="Approve and run"}
 }
 async function studioProgress(job){
@@ -1587,11 +1603,15 @@ async function startWidget(){
    const info=$("action-info").textContent;
    const detail=[caption,$("steps").textContent?Array.from($("steps").children).map(x=>x.textContent).join("\n"):"",info,$("last-answer").textContent].filter((v,i,all)=>v&&all.indexOf(v)===i).join("\n\n").slice(0,4800);
    session.result=$("results").querySelector("a")?.getAttribute("href")?.match(/^\/studio\/([a-f0-9-]{36})\.mp4$/)?.[1];
-   const state={status,caption,detail,files:!!session.result,token:session.token,expand:!!session.expand};session.expand=false;
+   const fresh=info!==session.lastInfo;session.lastInfo=info;
+   const note=fresh&&!listening&&info&&info.length<800?info.slice(0,260):"";
+   const state={status,caption,detail,note,motion:session.motion,cancelMotion:session.cancelMotion,activity:working&&!recording?info.slice(0,45):"",files:!!session.result,token:session.token,expand:!!session.expand};session.expand=false;session.motion=null;session.cancelMotion=false;
    const r=await request("/api/pilot-widget",{op:"sync",key,state});
    if(session!==widgetSession)return;
    for(const event of r.events){
     if(event.op==="closed"||event.op==="stop"){pilotPanel.close();dropWidget();return}
+    if(event.op==="moved"){$("action-info").textContent=event.text;continue}
+    if(event.op==="tools"&&window.chooseVideo){if(!working)window.chooseVideo().catch(e=>$("action-info").textContent=e.message);continue}
     if(event.op==="tools"){pilotPanel.classList.remove("native-badge");$("pilot-tools").open=true;window.focus()}
     if(event.op==="typing"){hush();if(recording?.pilot)recording.finish(true)}
     if(event.op==="files"&&session.result){request("/api/studio-show",{id:session.result}).catch(e=>$("action-info").textContent=e.message)}
@@ -1617,3 +1637,26 @@ async function startWidget(){
  }catch{if(session===widgetSession)dropWidget()}
 }
 window.addEventListener("pagehide",()=>{if(widgetSession?.key)navigator.sendBeacon("/api/pilot-widget",JSON.stringify({op:"close",key:widgetSession.key}))});
+
+function parseMotion(command){
+ const text=command.toLowerCase().trim().replace(/[.!?]+$/,"")
+ .replace(/^(?:hey\s+)?(?:ally|pilot)[, ]+/,"").replace(/^(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?/,"")
+ .replace(/(?:\s+for me|\s+please)$/,"");
+ const m=text.match(/^(?:move|wiggle|show|move around|move around with)\s+(?:(?:the|my|your)\s+)?(?:mouse(?: pointer| cursor)?|cursor|pointer)(?:\s+(.*))?$/);
+ if(!m)return null;
+ const rest=(m[1]||"").replace(/^(?:over )?(?:to )?(?:the )?/,"").replace(/ of (?:the |my )?screen$/,"").trim();
+ if(/^(?:around|a little|in a circle|around a little|a bit|now)?$/.test(rest))return {direction:"demo"};
+ if(/^(?:center|centre|middle)$/.test(rest))return {direction:"center"};
+ const pos=rest.match(/^(-?\d{1,5})\s*[, ]\s*(-?\d{1,5})$/);
+ if(pos)return {direction:"point",x:Number(pos[1]),y:Number(pos[2])};
+ const dir=rest.match(/^(?:(\d{1,4})\s*(?:px|pixels?)?\s*(?:to the )?)?(left|right|up|down)(?:\s+(?:by )?(\d{1,4})\s*(?:px|pixels?)?)?$/);
+ if(dir)return {direction:dir[2],amount:Math.min(3000,Number(dir[1]||dir[3]||240))};
+ return null;
+}
+function handlePointer(text){
+ const motion=parseMotion(text);
+ if(!motion)return false;
+ if(!widgetSession){$("action-info").textContent="The Windows pointer widget isn't running.";return true}
+ widgetSession.motion=motion;$("action-info").textContent="Moving your pointer · move it yourself to interrupt.";return true
+}
+

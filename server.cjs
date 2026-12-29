@@ -11,7 +11,8 @@ integrations.cleanupStaleSecrets();
 const ROOT = __dirname;
 const PROJECTS = path.join(ROOT, "projects");
 const STATE_FILE = path.join(ROOT, "state", "workspace.json");
-const PORT = 43118;
+const standalone=!!process.env.PILOT_LOCAL_KEY;
+const PORT = standalone?43126:43118;
 const PREVIEW_PORT = 43119;
 const ORIGIN = "http://127.0.0.1:" + PORT;
 const PREVIEW_ORIGIN = "http://127.0.0.1:" + PREVIEW_PORT;
@@ -112,7 +113,7 @@ function createChat(projectId, persist = true) {
   if (persist) save();
   return chat;
 }
-if (!state.projects.length) createProject("Daily Desk");
+if (!standalone&&!state.projects.length) createProject("Daily Desk");
 if (!projectById("general-chat")) {
   state.projects.push({ id: "general-chat", name: "General chat", kind: "chat", createdAt: new Date().toISOString(), revision: 0 });
   createChat("general-chat", false);
@@ -655,6 +656,7 @@ function respondAsset(res, file, headers = {}) {
 const app = http.createServer(async (req, res) => {
   if (req.headers.host !== "127.0.0.1:" + PORT) return sendJson(res, 403, { error: "Local host only." });
   const pathname = new URL(req.url, ORIGIN).pathname;
+  if(standalone&&(req.headers["x-pilot-key"]!==process.env.PILOT_LOCAL_KEY||!["/","/app.js","/styles.css","/api/state","/api/health","/api/models","/api/pilot-widget","/api/native","/api/pilot-dialogue","/api/pilot-editor","/api/pilot-browser","/api/voice","/api/studio","/api/studio-show","/api/computer"].includes(pathname)))return sendJson(res,403,{error:"Pilot only"});
   try {
     const media=pathname.match(/^\/studio\/([a-f0-9-]{36})\.(mp4|blend)$/);
     if(media&&req.method==="GET")return respondAsset(res,require("./studio.cjs").file(media[1],media[2]),{"Content-Disposition":"attachment; filename=Ally-"+media[1]+"."+media[2]});
@@ -671,7 +673,14 @@ const app = http.createServer(async (req, res) => {
         spawn(path.join(process.env.SystemRoot,"explorer.exe"),["/select,",output],{stdio:"ignore",detached:true}).unref();
         return sendJson(res,200,{opened:true});
       }
+      if(pathname==="/api/launch-independent"&&!standalone){
+        const file=path.join(process.env.LOCALAPPDATA,"AllyPilot","app","pilot.cjs");
+        if(!fs.existsSync(file))return sendJson(res,200,{started:false});
+        const child=spawn(process.execPath,[file],{cwd:path.dirname(file),detached:true,windowsHide:true,stdio:"ignore"});child.unref();
+        return sendJson(res,200,{started:true});
+      }
       if(pathname==="/api/pilot-widget")return sendJson(res,200,widgetRequest(body));
+      if(standalone&&pathname==="/api/native")return sendJson(res,200,await require("./native.cjs").route(body));
       if(pathname==="/api/pilot-dialogue"){
         const task=String(body.task||"").trim().slice(0,1500);
         if(!task||active)throw Error("Wait until the current job finishes.");
@@ -809,8 +818,9 @@ const app = http.createServer(async (req, res) => {
         const exe = path.join(dir,"Release","whisper-cli.exe");
         const model = path.join(dir,body.partial === true ? "base.en.bin" : "small.en.bin");
         if (!fs.existsSync(exe) || !fs.existsSync(model)) throw Error("Local Whisper missing. Run Install-Voice.ps1 from the app folder.");
-        const result = await new Promise((resolve,reject) => {
-          const worker = spawn(exe,["-m",model,"-f","-","-otxt","-of","-","-nt","-np","-t","5",...(body.pilot&&!body.partial?["--suppress-nst","--prompt","Windows apps and tools: Blender, Paint, CapCut, Firefox, Calculator. 3D design vocabulary: cube, crystal, ring, rotation, animation."]:[]),"-bs",body.partial?"1":"4","-bo",body.partial?"1":"3"],{windowsHide:true,timeout:45000});
+        const vad=path.join(dir,"silero.bin"),turbo=path.join(dir,"turbo.bin");
+        const decode=(weights,detect)=>new Promise((resolve,reject) => {
+          const worker = spawn(exe,["-m",weights,"-f","-","-otxt","-of","-",...(detect?["--vad","-vm",vad,"-vt","0.35","-vspd","160"]:[]),"-nt","-np","-t","5",...(body.pilot&&!body.partial?["--suppress-nst","--prompt","App names: Google Chrome, Microsoft Edge, Firefox, Blender, Paint, CapCut, Calculator."]:[]),"-bs",body.partial?"1":"2","-bo",body.partial?"1":"2"],{windowsHide:true,timeout:45000});
           let output = "";
           worker.stdout.setEncoding("utf8");
           worker.stdout.on("data", chunk => output += chunk);
@@ -820,6 +830,13 @@ const app = http.createServer(async (req, res) => {
           worker.on("close", code => code === 0 ? resolve(output.trim().replace(/\[BLANK_AUDIO\]/gi,"").trim()) : reject(Error("Local Whisper transcription failed.")));
           worker.stdin.end(Buffer.from(body.audio,"base64"));
         });
+        const detect=body.pilot&&!body.partial&&fs.existsSync(vad);
+        let result=await decode(model,detect).catch(e=>{if(detect)return decode(model,false);throw e});
+        const incomplete=/^(?:(?:please|can you|could you) )?(?:open|launch|make|draw|start|create|open google|make a)[.!? ]*$/i;
+        if(body.pilot&&!body.partial&&fs.existsSync(turbo)&&(!result||incomplete.test(result))){
+          const alt=await decode(turbo,false).catch(()=>"");
+          if(alt&&alt.length>result.length&&!incomplete.test(alt))return sendJson(res,200,{text:alt,review:true});
+        }
         return sendJson(res,200,{text:result});
       }
       if (pathname === "/api/editor") {
@@ -920,8 +937,9 @@ const preview = http.createServer((req, res) => {
     "Referrer-Policy": "no-referrer"
   });
 });
-app.listen(PORT, "127.0.0.1", () => console.log("Workspace ready at " + ORIGIN));
-preview.listen(PREVIEW_PORT, "127.0.0.1", () => console.log("Preview ready at " + PREVIEW_ORIGIN));
+module.exports={app};
+if(!standalone)app.listen(PORT, "127.0.0.1", () => console.log("Workspace ready at " + ORIGIN));
+if(!standalone)preview.listen(PREVIEW_PORT, "127.0.0.1", () => console.log("Preview ready at " + PREVIEW_ORIGIN));
 
 const pilotWidgets=new Map();
 function widgetRequest(body){

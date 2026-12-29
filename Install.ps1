@@ -22,7 +22,7 @@ foreach($item in @(@('node.exe','OpenJS.NodeJS.LTS'),@('git.exe','Git.Git'),@('p
   }
 }
 New-Item -ItemType Directory -Force -Path $dest,$tools,(Join-Path $dest 'state') | Out-Null
-foreach($file in 'PilotWidget.ps1','studio.cjs','pilot-browser.cjs','scene.py','site-copy.cjs','offline.js','CodeAlly.ico','Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
+foreach($file in 'native.cjs','pilot.cjs','Install-Pilot.ps1','PilotWidget.ps1','studio.cjs','pilot-browser.cjs','scene.py','site-copy.cjs','offline.js','CodeAlly.ico','Install-Voice.ps1','portfolio.cjs','server.cjs','integrations.cjs','desktop-control.cjs','extract-document.py','local-chat.cjs','Start-Workspace.ps1','README.md','LICENSE'){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
 }
 foreach($dir in 'public','template','fonts'){
@@ -40,13 +40,15 @@ if(!$CheckOnly){
   try {RunStep node.exe @('scripts/postinstall.js')} finally {Pop-Location}
   RunStep node.exe @((Join-Path $tools 'node_modules\playwright\cli.js'),'install','firefox')
   RunStep python.exe @('-m','pip','install','--target',(Join-Path $dest 'state\python-deps'),'pypdf')
-  if ((Read-Host 'Install offline English Whisper voice models and CLI (about 650 MB)? Type YES or press Enter to skip') -eq 'YES') { & (Join-Path $dest 'Install-Voice.ps1') }
+  if ((Read-Host 'Install offline English Whisper voice models and CLI (about 1.3 GB)? Type YES or press Enter to skip') -eq 'YES') { & (Join-Path $dest 'Install-Voice.ps1') }
   $env:OLLAMA_VULKAN='1'
   $env:OLLAMA_NO_CLOUD='1'
   if(!(Get-Process ollama -ErrorAction SilentlyContinue)){Start-Process ollama.exe -ArgumentList serve -WindowStyle Hidden; Start-Sleep 4}
   if(!(ollama.exe list | Select-String '^qwen3:8b\s')){RunStep ollama.exe @('pull','qwen3:8b')}
   if(!(ollama.exe list | Select-String '^nemotron-3-nano:4b\s') -and (Read-Host 'Optional NVIDIA Nemotron 3 Nano 4B for quick chats under the NVIDIA Open Model License (about 3 GB). Type YES or press Enter to skip') -eq 'YES'){RunStep ollama.exe @('pull','nemotron-3-nano:4b')}
 }
+if($CheckOnly){ & (Join-Path $dest 'Install-Pilot.ps1') -App $dest -Root (Join-Path $base 'PilotCheck') -CheckOnly }
+else{ & (Join-Path $dest 'Install-Pilot.ps1') -App $dest }
 $folder=if($CheckOnly){$base}else{[Environment]::GetFolderPath('DesktopDirectory')}
 $link=Join-Path $folder 'Code Ally.lnk'
 if((Test-Path $link) -and !(Test-Path (Join-Path $base 'installed.flag'))){$link=Join-Path $folder 'Code Ally (local install).lnk'}
