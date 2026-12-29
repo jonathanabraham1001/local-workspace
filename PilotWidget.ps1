@@ -21,10 +21,10 @@ public static class PilotPipe {
 <StackPanel Margin="6">
 <Grid Name="Orb" Width="59" Height="56" Cursor="Hand" Background="Transparent" ToolTip="Ally Pilot · Click to type or drag to move" RenderTransformOrigin="0.5,0.5">
 <Grid.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
-<Path Width="54" Height="53" Stretch="Fill" Stroke="#D9EDFF" StrokeThickness="0.8" Data="M 29,4 C 35,-1 46,3 47,13 C 56,15 60,26 53,33 C 57,44 48,51 40,50 C 34,59 23,59 18,51 C 8,53 2,45 5,36 C -3,29 0,17 10,15 C 11,5 20,0 29,4 Z">
-<Path.Fill><RadialGradientBrush Center=".52,.57" GradientOrigin=".52,.57" RadiusX=".59" RadiusY=".64"><GradientStop Offset="0" Color="#6088B4"/><GradientStop Offset=".49" Color="#92B4DA"/><GradientStop Offset=".82" Color="#CDE6FC"/><GradientStop Offset="1" Color="#FBFFFF"/></RadialGradientBrush></Path.Fill>
+<Path Width="54" Height="53" Stretch="Fill" Stroke="#C9FFE6" StrokeThickness="0.8" Data="M 29,4 C 35,-1 46,3 47,13 C 56,15 60,26 53,33 C 57,44 48,51 40,50 C 34,59 23,59 18,51 C 8,53 2,45 5,36 C -3,29 0,17 10,15 C 11,5 20,0 29,4 Z">
+<Path.Fill><RadialGradientBrush Center=".52,.57" GradientOrigin=".52,.57" RadiusX=".59" RadiusY=".64"><GradientStop Offset="0" Color="#269E74"/><GradientStop Offset=".49" Color="#66D6A3"/><GradientStop Offset=".82" Color="#AFF4D0"/><GradientStop Offset="1" Color="#E8FFF2"/></RadialGradientBrush></Path.Fill>
 <Path.Effect><DropShadowEffect BlurRadius="7" ShadowDepth="2" Opacity=".4"/></Path.Effect></Path>
-<Path Data="M 2,6 Q 0,1 5,2 L 18,6 Q 23,8 18,11 L 13,13 L 11,18 Q 8,23 6,18 Z" Fill="#26374D" Width="19" Height="19" Stretch="Fill"/>
+<Path Data="M 2,6 Q 0,1 5,2 L 18,6 Q 23,8 18,11 L 13,13 L 11,18 Q 8,23 6,18 Z" Fill="#0A4533" Width="19" Height="19" Stretch="Fill"/>
 </Grid>
 <Border Name="Pill" CornerRadius="16" Padding="11,5,6,5" Background="#F33A393E" HorizontalAlignment="Center" Margin="0,-2,0,3"><StackPanel Orientation="Horizontal">
 <TextBlock Name="State" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Text="Listening" Margin="0,0,8,0"/>
@@ -37,7 +37,7 @@ public static class PilotPipe {
 <Button Name="Files" Visibility="Collapsed" Content="Show video and scene in folder" Margin="0,0,0,8"/>
 <TextBox Name="Input" MaxLength="1500" Background="#2C2D31" Foreground="White" CaretBrush="White" BorderThickness="0" Padding="10" TextWrapping="Wrap" MaxHeight="96" VerticalScrollBarVisibility="Auto" FontSize="14" ToolTip="Type a message and press Enter" AutomationProperties.Name="Message Ally"/>
 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-<Button Name="Mic" Content="Speak" Margin="0,0,5,0"/><Button Name="Tools" Content="Details" Margin="0,0,5,0"/><Button Name="Send" Background="#255748" Content="Send"/><Button Name="Approve" Background="#276BB7" Margin="5,0,0,0" Content="Approve" Visibility="Collapsed"/>
+<Button Name="Mic" Content="Speak" Margin="0,0,5,0"/><Button Name="Tools" Content="Details" Margin="0,0,5,0"/><Button Name="Send" Background="#255748" Content="Send"/><Button Name="Approve" Background="#137A58" Margin="5,0,0,0" Content="Approve" Visibility="Collapsed"/>
 </StackPanel></StackPanel></Border>
 </StackPanel></Window>
 "@

@@ -14,7 +14,7 @@ A Windows coding workspace with saved chats, scoped Git repository editing, loca
 
 ## Ally Pilot 0.11 · Speak or type
 
-Click the compass beside your profile. On Windows a transparent, always-on-top flower appears near the upper right. The workspace requests the microphone immediately. Click the flower to type, press Enter to send, drag the flower to move it, or click the square to stop and close. Use Speak to interrupt a task with a new instruction. Details opens advanced controls in Code Ally. If the Windows widget cannot start, the in-app panel remains available.
+Click the compass beside your profile. On Windows a transparent, always-on-top mint green flower appears near the upper right. The workspace requests the microphone immediately. Click the flower to type, press Enter to send, drag the flower to move it, or click the square to stop and close. Use Speak to interrupt a task with a new instruction. Details opens advanced controls in Code Ally. If the Windows widget cannot start, the in-app panel remains available.
 
 Speech is transcribed on this PC. The default hands-free mode acts after a pause and can listen again after an answer. Each capture lasts up to 30 seconds. Local voice playback depends on a compatible installed English voice. Turn off automatic action, spoken replies or follow-up listening in More controls. Check what Ally heard. Transcription may be inaccurate. Keep private details out of the microphone and screen preview.
 
