@@ -3,8 +3,10 @@ const path=require("path"),{execFile,spawn}=require("child_process"),wait=requir
 const names="Zero One Two Three Four Five Six Seven Eight Nine".split(" ");
 function parse(s){
  if(/\b(?:don't|never|not|cancel|without)\b/i.test(s))return;
+ const web=require("./pilot-web.cjs").parse(s);if(web)return web;
  const single=s.match(/^(?:in calculator[, ]+)?(?:press|click) (zero|one|two|three|four|five|six|seven|eight|nine|[0-9])(?: in calculator)?$/i);
  if(single)return {kind:"calc",single:true,keys:[names[+single[1]]||names.find(n=>n.toLowerCase()===single[1].toLowerCase())]};
+ if(/^(?:(?:open |launch |in )?(?:microsoft |ms )?paint[, ]+(?:and |then )*)?(?:draw|sketch|make|create|paint) (?:me )?(?:a |an )?(?:simple |small )?house(?: (?:in|using|on) (?:ms |microsoft )?paint)?$/i.test(s))return {kind:"house"};
  const chain=s.toLowerCase().replace(/^in (?:the )?calculator[, ]+/,"").split(/[, ]+(?:(?:and )?then |and )?(?=click |press )/);
  if(chain.length>=4&&chain.length<=12&&chain.every(x=>/^(click|press) /.test(x))){
  const digits=chain.map(x=>{const k=x.replace(/^(click|press) /,""),n=names.findIndex(t=>t.toLowerCase()===k);return n>=0?String(n):({"multiply by":"*","multiply":"*",times:"*",plus:"+",minus:"-",equals:"="})[k]||k}).join("");
@@ -22,6 +24,8 @@ function parse(s){
  if(/^(?:open|visit|go to) (?:www\.)?wikipedia(?:\.org)?(?: in (?:isolated )?firefox)?$/i.test(s))return {kind:"wiki",review:"Open www.wikipedia.org in isolated Firefox?"};
 }
 async function run(job,signal){
+ if(job.kind==="read"||job.kind==="note")return require("./pilot-note.cjs")(job,signal);
+ if(job.kind==="web")return require("./pilot-web.cjs").run(job,signal);
  const check=()=>signal.throwIfAborted();
  const exe=path.resolve(__dirname,"../tools/node_modules/agent-desktop/bin/agent-desktop-win32-x64.exe");
  const call=(file,args,input)=>new Promise((resolve,reject)=>{
@@ -29,7 +33,7 @@ async function run(job,signal){
  c.stdin.on("error",()=>{});c.stdin.end(input)
  });
  const doc=data=>call("powershell.exe",["-NoProfile","-STA","-File",path.join(__dirname,"PilotDocument.ps1")],Buffer.from(JSON.stringify(data)).toString("base64")+"\n");
- if(job.kind==="note")return {message:(await doc(job)).trim()};
+
  if(job.kind==="search"||job.kind==="wiki"){
  const browser=require("./pilot-browser.cjs");
  const r=await browser({op:"open",approved:true,engine:job.kind==="search"?"chrome":"firefox",query:job.query,url:job.query?undefined:"https://www.wikipedia.org/"});
@@ -66,6 +70,28 @@ async function run(job,signal){
  return {message:"Calculator verified "+job.expected+"."}
  }
  await tool("--headed","focus-window","--window-id",w.id);
+ if(job.kind==="house"){
+ const view=await snap(),line=view.find(n=>n.name==="Line"&&n.role==="switch")?.bounds;
+ if(!line||!(await list()).some(a=>a.id===w.id&&a.is_focused))throw Error("Expand Paint’s shapes toolbar.");
+ await tool("--headed","mouse-click","--xy",Math.round(line.x+line.width/2)+","+Math.round(line.y+line.height/2));await wait(400);
+ const area=(await snap()).find(n=>/Using Line tool on Canvas/i.test(n.name))?.bounds;
+ if(!area||area.width<530||area.height<460)throw Error("Enlarge Paint and show Line.");
+ const x=Math.round(area.x+area.width/2),y=Math.round(area.y+area.height/2);
+ const paths=[[[-193,-32],[0,-187],[193,-32],[-193,-32]],[[-156,-32],[-156,150],[156,150],[156,-32]],[[-31,150],[-31,42],[31,42],[31,150]],[[84,-120],[84,-168],[119,-168],[119,-92]],[[-210,151],[210,151]]];
+ for(const a of [-100,100])paths.push([[a-28,16],[a+28,16],[a+28,76],[a-28,76],[a-28,16]],[[a,16],[a,76]],[[a-28,46],[a+28,46]]);
+ const points=[];
+ for(const path of paths)for(let i=1;i<path.length;i++){
+  const [a,b]=path[i-1],[c,d]=path[i];check();
+  const current=(await list()).find(v=>v.id===w.id&&v.pid===w.pid&&v.is_focused);
+  if(!current||JSON.stringify(current.bounds)!==JSON.stringify(w.bounds))throw Error("Paint moved or lost focus. Stopped.");
+  await tool("--headed","drag","--from-xy",(x+a)+","+(y+b),"--to-xy",(x+c)+","+(y+d),"--duration","360","--drop-delay","90");
+  await tool("--headed","mouse-click","--xy",(x+227)+","+(y+180));
+  points.push([x-Math.max(0,w.bounds.x)+(a+c)/2,y-Math.max(0,w.bounds.y)+(b+d)/2]);
+ }
+ await snap();const count=Number(await doc({kind:"house",points,png:(await tool("screenshot","--window-id",w.id)).data}));
+ if(count<points.length-2)throw Error("Inspect the drawing. Verified "+count+"/"+points.length+" lines.");
+ return {message:"Drew the house in Paint. Verified "+count+"/"+points.length+" strokes."};
+ }
  const oval=(await snap()).find(n=>n.name==="Oval"&&n.role==="switch")?.bounds;
  if(!oval||!(await list()).find(a=>a.id===w.id&&a.is_focused))throw Error("Focus Paint first.");
  await tool("--headed","mouse-click","--xy",Math.round(oval.x+oval.width/2)+","+Math.round(oval.y+oval.height/2));await wait(400);

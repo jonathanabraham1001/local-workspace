@@ -8,7 +8,7 @@ if(!$CheckOnly -and (Test-Path "$dest\state\pilot.lock")){
   if($owner.Trim() -match '^\d+$' -and (Get-Process -Id ([int]$owner) -ErrorAction SilentlyContinue)){throw 'Close Pilot before updating.'}
 }
 New-Item -ItemType Directory -Force -Path $dest,$modules,"$dest\state","$dest\public","$dest\fonts"|Out-Null
-foreach($file in 'pilot-speech.py','Install-Speech.ps1','pilot-actions.cjs','PilotDocument.ps1','native.cjs','pilot.cjs','server.cjs','studio.cjs','scene.py','PilotWidget.ps1','desktop-control.cjs','local-chat.cjs','integrations.cjs','site-copy.cjs','pilot-browser.cjs','Install-Voice.ps1','CodeAlly.ico','public\index.html','public\app.js','public\styles.css'){
+foreach($file in 'pilot-create.cjs','pilot-stack.py','pilot-chess.py','pilot-web.cjs','pilot-note.cjs','PilotRead.ps1','pilot-intent.cjs','pilot-speech.py','Install-Speech.ps1','pilot-actions.cjs','PilotDocument.ps1','native.cjs','pilot.cjs','server.cjs','studio.cjs','scene.py','PilotWidget.ps1','desktop-control.cjs','local-chat.cjs','integrations.cjs','site-copy.cjs','pilot-browser.cjs','Install-Voice.ps1','CodeAlly.ico','public\index.html','public\app.js','public\styles.css'){
  Copy-Item -LiteralPath (Join-Path $App $file) -Destination (Join-Path $dest $file) -Force
 }
 Get-ChildItem "$App\fonts" -File|Copy-Item -Destination "$dest\fonts" -Force

@@ -97,7 +97,7 @@ function Move-PilotPointer($m){
 }
 [xml]$haloXml=@"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Pilot pointer" Width="76" Height="76" WindowStyle="None" ResizeMode="NoResize" Background="{x:Null}" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" AllowsTransparency="True" Topmost="True" ShowActivated="False" ShowInTaskbar="False" Focusable="False" IsHitTestVisible="False">
-<Canvas><Ellipse Canvas.Left="8" Canvas.Top="8" Width="60" Height="60" Stroke="#4025EB94" StrokeThickness="8"/><Ellipse Canvas.Left="13" Canvas.Top="13" Width="50" Height="50" Stroke="#9024D988" StrokeThickness="4"/><Ellipse Canvas.Left="17" Canvas.Top="17" Width="42" Height="42" Stroke="#52FFAE" StrokeThickness="2"/><Path Data="M45,44 L49,67 55,60 61,71 66,68 60,57 70,57 Z" Fill="#08130F" Stroke="#6BFFB6" StrokeThickness="2" StrokeLineJoin="Round"/></Canvas></Window>
+<Canvas><Ellipse Canvas.Left="8" Canvas.Top="8" Width="60" Height="60" Stroke="#4025EB94" StrokeThickness="8"/><Ellipse Canvas.Left="13" Canvas.Top="13" Width="50" Height="50" Stroke="#9024D988" StrokeThickness="4"/><Ellipse Canvas.Left="17" Canvas.Top="17" Width="42" Height="42" Stroke="#52FFAE" StrokeThickness="2"/><Path Data="M40,40 L43,68 50,61 56,74 63,70 57,58 70,57 Z" Fill="#00EC74" Stroke="#006332" StrokeThickness="2" StrokeLineJoin="Round"/></Canvas></Window>
 "@
 $halo=[Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $haloXml))
 $motion=New-Object Windows.Threading.DispatcherTimer
@@ -154,6 +154,10 @@ $timer.Add_Tick({
    if($win.Left+$win.ActualWidth -gt $work.Right){$win.Left=$work.Right-$win.ActualWidth-8}
    if($win.Top+$win.ActualHeight -gt $work.Bottom){$win.Top=$work.Bottom-$win.ActualHeight-8}
   }
+  $uiMic.Background=if($msg.mic){"#087945"}else{"#38383F"}
+  $uiMic.Content=if($msg.mic){"Mic on"}else{"Speak"}
+  $uiPill.Background=if($msg.status -eq "Hearing you"){"#0D965F"}elseif($msg.mic){"#08623F"}else{"#F33A393E"}
+  if($msg.draft){$uiInput.Text=$msg.draft}
   $uiState.Text=$msg.status
   if($msg.status -eq "Working" -and $msg.activity){$uiState.Text=$msg.activity}
   $uiReply.Text=$msg.detail

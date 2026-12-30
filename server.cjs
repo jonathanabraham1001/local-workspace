@@ -820,7 +820,7 @@ const app = http.createServer(async (req, res) => {
         if (!fs.existsSync(exe) || !fs.existsSync(model)) throw Error("Local Whisper missing. Run Install-Voice.ps1 from the app folder.");
         const vad=path.join(dir,"silero.bin"),turbo=path.join(dir,"turbo.bin");
         const decode=(weights,detect)=>new Promise((resolve,reject) => {
-          const worker = spawn(exe,["-m",weights,"-f","-","-otxt","-of","-",...(detect?["--vad","-vm",vad,"-vt","0.35","-vspd","160"]:[]),"-nt","-np","-t","5",...(body.pilot&&!body.partial?["--suppress-nst","--prompt","App names: Google Chrome, Brave, Gmail, Microsoft Edge, Firefox, Blender, Paint, CapCut, Calculator."]:[]),"-bs",body.partial?"1":"2","-bo",body.partial?"1":"2"],{windowsHide:true,timeout:45000});
+          const worker = spawn(exe,["-m",weights,"-f","-","-otxt","-of","-",...(detect?["--vad","-vm",vad,"-vt","0.35","-vspd","160"]:[]),"-nt","-np","-t","5",...(body.pilot&&!body.partial?["--suppress-nst","--prompt","Windows apps: Ally Pilot, Google Chrome, Brave, Notepad, Word, Microsoft Edge, Wikipedia, Blender, Paint, CapCut, Calculator."]:[]),"-bs",body.partial?"1":"2","-bo",body.partial?"1":"2"],{windowsHide:true,timeout:45000});
           let output = "";
           worker.stdout.setEncoding("utf8");
           worker.stdout.on("data", chunk => output += chunk);
@@ -833,6 +833,7 @@ const app = http.createServer(async (req, res) => {
         const detect=body.pilot&&!body.partial&&fs.existsSync(vad);
         let result=await decode(model,detect).catch(e=>{if(detect)return decode(model,false);throw e});
         const incomplete=/^(?:(?:please|can you|could you) )?(?:open|launch|make|draw|start|create|open google|make a)[.!? ]*$/i;
+        if(body.pilot&&!body.partial&&fs.existsSync(turbo)&&/\bdeploy(?:ing)?\b/i.test(result)){const alt=await decode(turbo,false).catch(()=>"");if(/\bpilot\b/i.test(alt)&&/\bopen\b/i.test(alt))return sendJson(res,200,{text:alt,review:true})}
         if(body.pilot&&!body.partial&&fs.existsSync(turbo)&&(!result||incomplete.test(result)||/\b(?:feels|fails)\b/i.test(result))){
           const alt=await decode(turbo,false).catch(()=>"");
           if(alt&&/\b(?:feels|fails)\b/i.test(result)&&(/\bfails\b/i.test(alt)!==/\bfails\b/i.test(result)))return sendJson(res,200,{text:alt,review:true});

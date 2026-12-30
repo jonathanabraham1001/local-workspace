@@ -1,10 +1,14 @@
 ﻿$ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 $job=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))|ConvertFrom-Json
-if($job.kind -eq 'outline'){
+if($job.kind -in 'outline','house'){
  Add-Type -AssemblyName System.Drawing
  $b=[Drawing.Bitmap]::FromStream([IO.MemoryStream]::new([Convert]::FromBase64String($job.png)))
  $hits=0
+ if($job.kind -eq "house"){
+ foreach($p in $job.points){$found=$false;foreach($i in -5..5){foreach($j in -5..5){if($b.GetPixel([int]$p[0]+$i,[int]$p[1]+$j).GetBrightness() -lt .65){$found=$true}}};if($found){$hits++}}
+ $b.Dispose();"$hits";return
+ }
  foreach($a in 30,60,120,150,210,240,300,330){
  for($r=100;$r -le 120;$r++){
  $x=[int]($job.x+$r*[math]::Cos($a*[math]::PI/180));$y=[int]($job.y+$r*[math]::Sin($a*[math]::PI/180))

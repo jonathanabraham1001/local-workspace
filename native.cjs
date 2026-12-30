@@ -4,9 +4,15 @@ const apps={Chrome:"Google/Chrome/Application/chrome.exe",Brave:"BraveSoftware/B
 const packages={chrome:"Google.Chrome","google chrome":"Google.Chrome",brave:"Brave.Brave",vlc:"VideoLAN.VLC",blender:"BlenderFoundation.Blender",firefox:"Mozilla.Firefox","vs code":"Microsoft.VisualStudioCode","visual studio code":"Microsoft.VisualStudioCode","7-zip":"7zip.7zip",git:"Git.Git",obs:"OBSProject.OBSStudio"};
 function parse(input){
  const s=input.trim().replace(/[.!?]+$/,"").replace(/^(?:hey )?(?:ally|ali|pilot)[, ]+/i,"").replace(/^(?:(?:can|could|would|will) you )?(?:please[, ]+)?/i,"").replace(/(?:[, ]+(?:for me|please))+$/i,"");
+ if(/^(?:is|are) (?:the )?(?:ally|ali|alley|pilot)(?: [a-z]+)? (?:open|running|active|listening)(?: right now)?$/i.test(s))return {message:"Yes, Ally Pilot is running."};
+ if(/^(?:is|are|can you see|do you see) .*(?:ally|ali|alley) pilot.*(?:open|running|active|listening)/i.test(s))return {message:"Yes, Ally Pilot is running."};
+ if(/\bnotepad\b/i.test(s)&&/\b(?:read|visible|see|says|written|what|show me)\b/i.test(s)&&!/\b(?:type|enter|write|save|send|upload)\b/i.test(s))return {kind:"read"};
+ const tab=input.trim().match(/^(?:(?:please |could you |can you )*)(?:(?:open|create|make) (?:a )?(?:new |blank )?(?:notepad(?: tab)?|tab in notepad)|in notepad)[, ]*(?:(?:and |then )*(?:type|write|enter) (.+))?[.!?]*$/i);
+ if(tab&&(tab[1]||/tab/i.test(s)))return {kind:"note",fresh:!/^in notepad/i.test(s),text:tab[1]?.replace(/^["“](.*)["”]$/,"$1").replace(/\bnew line\b/gi,"\n")||""};
+ const creation=require("./pilot-create.cjs").parse(s);if(creation)return creation;
  const normalSearch=s.match(/^(?:search (?:google )?for|google) (.+?) in (?:my |regular |normal )?(?:google )?chrome$/i);
  if(normalSearch&&!/password|secret|credential|api key|token/i.test(normalSearch[1]))return {app:"Chrome",url:"https://www.google.com/search?q="+encodeURIComponent(normalSearch[1]),review:"Send “"+normalSearch[1]+"” to Google in regular Chrome? Your current profile and history may be used."};
- const actionPlan=require("./pilot-actions.cjs").parse(s);
+ const actionPlan=require("./pilot-actions.cjs").parse(s.replace(/[, ]+(?:and |then )*(?:show|display|bring)(?: me)? (?:the )?results(?: on (?:my )?screen)?$/i,""));
  if(actionPlan){
  if(actionPlan.kind==="note"){const raw=input.trim().match(/(?:type|write|enter) (.+?)(?: (?:in|into) (?:a new )?notepad[.!?]?)?$/i);if(raw)actionPlan.text=raw[1].replace(/^["“](.*)["”][.]?$/,"$1");}
  if(actionPlan.kind==="search"&&/password|secret|credential|api key|token/i.test(actionPlan.query))return {message:"Keep private information out of searches."};
@@ -34,12 +40,13 @@ function executable(app){
  return file
 }
 let active;
-function cancel(){active?.abort();pending=null}
+let thinking;
+function cancel(){thinking?.abort();active?.abort();pending=null}
 function run(plan){
- if(plan.kind){if(active)throw Error("Still stopping the previous action.");const controller=active=new AbortController();return require("./pilot-actions.cjs").run(plan,controller.signal).finally(()=>{if(active===controller)active=null})}
+ if(plan.kind){if(active)throw Error("Still stopping the previous action.");const controller=active=new AbortController();return (["chess","stack","blank","palindrome"].includes(plan.kind)?require("./pilot-create.cjs"):require("./pilot-actions.cjs")).run(plan,controller.signal).finally(()=>{if(active===controller)active=null})}
  const file=executable(plan.id?"WinGet":plan.app);
  return new Promise((resolve,reject)=>{
- const child=spawn(file,plan.id?["install","--exact","--id",plan.id,"--source","winget","--interactive"]:plan.url?[plan.url]:[],{cwd:path.dirname(file),stdio:"ignore",detached:true,windowsHide:false});
+ const child=spawn(file,plan.id?["install","--exact","--id",plan.id,"--source","winget","--interactive"]:plan.url?[plan.url]:plan.front?["--new-window","about:blank"]:[],{cwd:path.dirname(file),stdio:"ignore",detached:true,windowsHide:false});
  child.once("error",reject);
  if(plan.id)child.once("exit",code=>resolve({message:code===0?"WinGet installed "+plan.id:"WinGet did not confirm installation ("+code+"). Check Windows prompts or existing versions."}));
  else child.once("spawn",()=>{child.unref();resolve({message:"Requested "+plan.app+(plan.url?.startsWith("https://www.google.com/")?" with Google Search.":plan.url?" with Gmail. Check the account in Chrome.":"." )})});
@@ -55,10 +62,19 @@ function route(body){
  }
  pending=null;
  const input=String(body.text||"").slice(0,1600).trim();
+ if(/\b(?:password|secret|private key|access token|api key|credential)\b/i.test(input))return {message:"Please handle sensitive information manually."};
  let plan=parse(input);
- if(!plan&&notepadUntil>Date.now()&&/^(?:type|write|enter) .+/i.test(input))plan=parse("Open Notepad and "+input);
+ if(!plan&&notepadUntil>Date.now()&&/^(?:type|write|enter) .+/i.test(input))plan=parse("In Notepad, "+input);
  notepadUntil=/^(?:please )?(?:open|launch|start) notepad[.!]?$/i.test(input)||plan?.kind==="note"?Date.now()+120000:0;
- if(!plan)return {};
+ if(!plan&&/^type .+/i.test(input)&&!/(?:into|in) (?:word|chrome|edge|brave|excel|terminal|powershell)/i.test(input))plan=parse("In Notepad, "+input);
+ if(!plan){
+ const controller=thinking=new AbortController();
+ return require("./pilot-intent.cjs")(input,controller.signal).then(command=>{
+ if(!command||controller.signal.aborted)return {};
+ const chosen=parse(command);if(!chosen||chosen.review)return {};
+ return chosen.message?chosen:run(chosen)
+ },()=>({})).finally(()=>{if(thinking===controller)thinking=null})
+ }
  if(plan.message)return plan;
  if(plan.review){pending={token:randomUUID(),until:Date.now()+120000,plan};return {token:pending.token,message:plan.review}}
  return run(plan)

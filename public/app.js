@@ -719,7 +719,7 @@ function wav(samples) {
   for(let i=0;i<array.length;i+=8192) binary+=String.fromCharCode(...array.subarray(i,i+8192));
   return btoa(binary);
 }
-let recording = null;
+let recording = null, handsFree=false, nextTurn=0, playing=false, stopListening=false;
 $("cancel-voice").onclick = () => recording?.finish(true);
 $("voice").onclick = () => dictate(false);
 async function dictate(pilot){
@@ -728,7 +728,7 @@ async function dictate(pilot){
   const field = pilot?$("app-task"):$("prompt"), before = field.value, chatId = selectedChat;
   const session = {finish:()=>{session.stopped=true;release();notice="Stopped";reset()}, stopped:false};
   recording = session;
-  if(pilot){$("pilot-meter").hidden=false;session.pilot=true;if(!resuming)resetPlan();resuming=false;lockPilot(true);field.disabled=false;$("talk-pilot").disabled=false;$("talk-pilot").textContent="Stop mic";$("action-info").textContent="Listening…";session.pilot=true;}
+  if(pilot){clearTimeout(nextTurn);nextTurn=0;$("pilot-meter").hidden=false;session.pilot=true;if(!resuming)resetPlan();resuming=false;lockPilot(true);field.disabled=false;$("talk-pilot").disabled=false;$("talk-pilot").textContent="Stop mic";$("action-info").textContent="Listening…";session.pilot=true;}
   $("voice").disabled = true;
   field.readOnly = !pilot;
   notice = "Requesting microphone…";
@@ -758,7 +758,7 @@ async function dictate(pilot){
     const gain=Math.min(9,Math.max(1,.12/energy));
     const result = await request("/api/voice",{audio:wav(audio.map(x=>x*gain)),partial,pilot:!!pilot});
     if (recording !== session || selectedChat !== chatId || (partial && session.stopped) || !result.text) return false;
-    session.review=result.review===true;
+    session.review=result.review===true||!!session.limit;session.gotText=true;
     field.value = [before.trimEnd(),result.text].filter(Boolean).join(" ").slice(0,field.maxLength);
     field.style.height=Math.min(210,field.scrollHeight)+"px";field.scrollTop = field.scrollHeight;
     return true;
@@ -782,7 +782,7 @@ async function dictate(pilot){
       const ok = await transcribe(false);
       if (recording !== session) return;
       if(ok&&pilot&&!session.review&&$("speech-plan").checked&&pilotPanel.open){const epoch=pilotEpoch;setTimeout(()=>{if(epoch===pilotEpoch&&pilotPanel.open&&!working&&!recording)voiceRun(true)},0)}
-      if(session.review&&widgetSession)widgetSession.expand=true;
+      if(session.review&&widgetSession){widgetSession.expand=true;handsFree=false;widgetSession.draft=field.value;}
       notice = session.review?"Second voice pass · check the transcript and confirm before running.":ok ? "Review before sending." : "No clear speech. Check your input device.";
       if(!pilot)field.focus();
     } catch(e){ if(recording === session) notice = e.message; }
@@ -795,16 +795,18 @@ async function dictate(pilot){
     context = new AudioContext({sampleRate:16000});
     await context.resume();
     if (recording !== session) {release(); return;}
-    source = context.createMediaStreamSource(stream);
+    session.open=true;source = context.createMediaStreamSource(stream);
     capture = context.createScriptProcessor(1024,1,1);
     capture.onaudioprocess = event => {
       if (session.stopped) return;
       const chunk = event.inputBuffer.getChannelData(0);
-      audio.push(...chunk);
+      audio.push(...chunk);if(pilot&&audio.length>=480000){session.limit=true;session.finish(false);return}
       const rms = Math.sqrt(chunk.reduce((n,x)=>n+x*x,0)/chunk.length);
       energy = Math.max(energy,rms);if(pilot&&$("speech-plan").checked){const gate=Math.max(.003,Math.min(.024,noiseFloor*2.8));
-if(rms>gate){lastSpeech=audio.length;speechSamples+=chunk.length}else noiseFloor=.92*noiseFloor+.08*rms;
-if(speechSamples>=6400&&audio.length>48000&&audio.length-lastSpeech>(speechSamples<48000?30000:39000)){session.finish(false);return}}
+noiseFloor=rms<noiseFloor?.88*noiseFloor+.12*rms:.988*noiseFloor+.012*Math.min(.04,rms);
+if(rms>gate){lastSpeech=audio.length;speechSamples+=chunk.length;session.lastSound=Date.now()}
+if(speechSamples<4096&&audio.length>20000&&audio.length-lastSpeech>12000){audio.splice(0,audio.length-16000);speechSamples=0;lastSpeech=0;last=0;}
+if(speechSamples>=4096&&audio.length>21000&&audio.length-lastSpeech>(speechSamples<48000?20500:28500)){session.finish(false);return}}
       levels.push(Math.min(1,rms*9)); levels.shift();
       pen.clearRect(0,0,564,44);
       pen.fillStyle = "#b4cfff";
@@ -821,15 +823,16 @@ if(speechSamples>=6400&&audio.length>48000&&audio.length-lastSpeech>(speechSampl
     notice = "";
     live = setInterval(()=>{
       if (selectedChat !== chatId) return session.finish(true);
+      if (pilot&&(!lastSpeech||audio.length-lastSpeech>14500))return;
       if (pending || session.stopped || audio.length === last) return;
       last = audio.length;
       pending = transcribe(true).catch(e=>{ if(recording===session) {notice=e.message;render();} }).finally(()=>pending=null);
     },1500);
-    timer = setTimeout(()=>session.finish(false),30000);
+    if(!pilot)timer = setTimeout(()=>session.finish(false),30000);
     render();
   } catch(e) {
     release();
-    if (recording === session) {notice = "Microphone unavailable · "+e.message;reset();}
+    if(pilot)handsFree=false;if (recording === session) {notice = "Microphone unavailable · "+e.message;reset();}
   }
 };
 function showFiles(open) {
@@ -1049,7 +1052,7 @@ $("clip").onchange=()=>{resetPlan();if($("clip").files.length&&kindPilot==="vide
 $("windows").onchange=()=>{resetPlan();clearFrame()};
 function stopPilot(){
  if(location.port==="43126")request("/api/native",{stop:true}).catch(()=>{});
- hush();resuming=false;if(widgetSession){widgetSession.motion=null;widgetSession.cancelMotion=true}
+ hush();resuming=false;if(widgetSession){widgetSession.waitMotion=false;widgetSession.motion=null;widgetSession.cancelMotion=true}
  ++pilotEpoch;clearInterval(studioTimer);
  stopScreen();
  followUp=null;if(recording?.pilot){recording.finish(true);return}cancelled=true;renderController?.abort();
@@ -1060,12 +1063,12 @@ function stopPilot(){
 $("halt").onclick=stopPilot;
 $("computer").addEventListener("cancel",e=>{if(working){e.preventDefault();stopPilot()}});
 $("computer-close").onclick=()=> $("computer").close();
-$("computer").onclose=()=>{dropWidget();stopPilot();clearFrame();if(floating)floating.close();$("clip").value=""};
+$("computer").onclose=()=>{handsFree=false;clearTimeout(nextTurn);dropWidget();stopPilot();clearFrame();if(floating)floating.close();$("clip").value=""};
 $("computer-btn").onclick=async()=>{
  if(location.port!=="43126"){const r=await request("/api/launch-independent",{});if(r.started)return}
  if(widgetSession){widgetSession.expand=true;return}if(floating){floating.focus();return}if(working||recording)return;
  conversation=[];sceneMemory=null;latestDiagram=null;$("last-answer").textContent="";$("app-task").value="";$("pilot-tools").open=false;switchPilot("desktop");$("windows").replaceChildren();$("second-app").replaceChildren();windows=[];pilotPanel.show();
- startWidget();dictate(true);};
+ handsFree=true;startWidget();dictate(true);};
 async function refreshApps(){windows=[];$("second-app").replaceChildren();$("switch-tip").hidden=true;$("windows").replaceChildren();
  try{
   windows=(await request("/api/computer",{step:"list"})).windows;
@@ -1451,7 +1454,7 @@ $("app-task").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.p
 // During a spoken desktop job only, listen for interruption, never a second action.
 function watchForStop(onStop){
  let stream,ctx,input,processor,done=false,busy=false,buf=[],last=0;
- const close=()=>{done=true;processor?.disconnect();input?.disconnect();stream?.getTracks().forEach(t=>t.stop());if(ctx&&ctx.state!=="closed")ctx.close().catch(()=>{});};
+ const close=()=>{stopListening=false;done=true;processor?.disconnect();input?.disconnect();stream?.getTracks().forEach(t=>t.stop());if(ctx&&ctx.state!=="closed")ctx.close().catch(()=>{});};
  navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}}).then(async media=>{
  stream=media;if(done)return close();ctx=new AudioContext({sampleRate:16000});await ctx.resume();if(done)return close();
  input=ctx.createMediaStreamSource(stream);processor=ctx.createScriptProcessor(1024,1,1);
@@ -1465,7 +1468,7 @@ function watchForStop(onStop){
    if(!done&&/\b(?:stop|cancel|pause)\b/i.test(r.text)){close();onStop()}
   }catch{}finally{busy=false}
  };input.connect(processor);processor.connect(ctx.destination);
- $("action-info").textContent="Working · listening for stop";
+ stopListening=true;$("action-info").textContent="Working · listening for stop";
  }).catch(close);return close
 }
 async function voiceRun(spoken=false){
@@ -1477,9 +1480,9 @@ async function voiceRun(spoken=false){
  if(location.search==="?pilot=standalone"){
   resetPlan();cancelled=false;
   lockPilot(true);$("action-info").textContent="Working on your request…";
-  const endWatch=spoken&&/\b(?:calculator|calculate|times|notepad|paint|circle|oval|multiply)\b/i.test(text)?watchForStop(()=>{if(epoch===pilotEpoch)stopPilot()}):()=>{};
+  const endWatch=spoken&&/\b(?:calculator|calculate|times|notepad|paint|circle|oval|multiply|house|draw|brave|wikipedia|edge|chrome|play|blender|word|file)\b/i.test(text)?watchForStop(()=>{if(epoch===pilotEpoch)stopPilot()}):()=>{};
 try{const r=await request("/api/native",{text});if(epoch!==pilotEpoch)return;
-   if(r.message&&!r.token&&spoken){endWatch();pilotReply(r.message);return}
+   if(r.message&&!r.token&&spoken&&!r.silent){endWatch();pilotReply(r.message);return}
    if(r.message){$("action-info").textContent=r.message;if(r.token){plan={native:r.token};$("execute").hidden=false;$("inspect").hidden=true;$("execute").textContent="Approve"}return}
   }catch(e){if(epoch===pilotEpoch)$("action-info").textContent=e.message;return}finally{endWatch();lockPilot(false)}
  }
@@ -1545,22 +1548,22 @@ function flowImage({title,steps}){
 let resuming=false,byVoice=false,conversation=[],sceneMemory=null,latestDiagram=null,resumeTimer,replyAudio;
 let speechGeneration=0;
 function hush(){
- ++speechGeneration;window.stopVoice?.().catch(()=>{});
+ playing=false;++speechGeneration;window.stopVoice?.().catch(()=>{});
  clearTimeout(resumeTimer);if(replyAudio){replyAudio.onend=replyAudio.onerror=null;window.speechSynthesis?.cancel()}replyAudio=null;
 }
 function pilotReply(text,resume=true){
  $("action-info").textContent=text;
  const epoch=pilotEpoch;
- const next=()=>{if(resume&&byVoice&&$("continue-voice").checked&&pilotPanel.open&&epoch===pilotEpoch){
+ const next=()=>{if(handsFree&&resume&&byVoice&&$("continue-voice").checked&&pilotPanel.open&&epoch===pilotEpoch){
    clearTimeout(resumeTimer);resumeTimer=setTimeout(()=>{
-    if(!pilotPanel.open||epoch!==pilotEpoch||working||recording||plan)return;
+    if(!handsFree||!pilotPanel.open||epoch!==pilotEpoch||working||recording||plan)return;
     $("app-task").value="";resuming=true;dictate(true);
    },650)
  }};
  $("last-answer").textContent=text;
  if(byVoice&&$("speak-back").checked&&window.localVoice){
- const generation=++speechGeneration;
- window.localVoice(text).then(ok=>{if(generation===speechGeneration){if(ok)next();else fallback()}}).catch(()=>{if(generation===speechGeneration)fallback()});return
+ playing=true;const generation=++speechGeneration;
+ window.localVoice(text).then(ok=>{if(generation===speechGeneration){playing=false;if(ok)next();else fallback()}}).catch(()=>{if(generation===speechGeneration){playing=false;fallback()}});return
  }
  fallback();function fallback(){
  if(byVoice&&$("speak-back").checked&&window.speechSynthesis){
@@ -1583,7 +1586,7 @@ function sceneChange(text){
 async function assist(text,epoch){
  const question=/^(what|why|how|when|where|who|tell me|explain|describe|do you|is |did )/i.test(text);
  const paint=!question&&(/\bpaint\b/i.test(text)||/\b(diagram|flowchart|flow chart)\b/i.test(text));
- const diagram=paint&&/draw|diagram|flow|chart|sketch|map/i.test(text);
+ const diagram=paint&&/process map|flow\s*chart|flow diagram/i.test(text);
  const cap=!question&&/\bcap\s*cut\b/i.test(text);
  if(cap&&/edit|video|trim|clip|cut the|mirror|mute/i.test(text)){
    switchPilot("video");$("clip").hidden=false;
@@ -1591,6 +1594,7 @@ async function assist(text,epoch){
    $("steps").replaceChildren();$("inspect").hidden=true;$("execute").hidden=false;$("execute").textContent="Open CapCut";
    plan={editor:"CapCut"};return
  }
+ if(paint&&!diagram&&/draw|sketch|paint a/i.test(text)){pilotReply("I can draw a house or circle directly. Which would you like?");return}
  if(cap||paint&&!diagram){plan={editor:paint?"Paint":"CapCut"};$("inspect").hidden=true;$("execute").hidden=false;$("execute").textContent="Open "+plan.editor;$("action-info").textContent="Open the installed desktop app?";return}
  lockPilot(true);$("action-info").textContent=diagram?"Designing the diagram locally…":"Thinking on this PC…";
  try{
@@ -1631,26 +1635,32 @@ async function startWidget(){
    const approve=!$("execute").hidden&&!working&&plan;
    if(approve&&session.plan!==plan){session.plan=plan;session.token=crypto.randomUUID()}
    if(!approve){session.token="";session.plan=null}
-   const listening=recording?.pilot&&!recording.stopped;
-   const status=recording?.pilot?(listening?"Listening":"Thinking"):working?"Working":approve?"Review":$("results").children.length?"Done":"Ready";
+   const listening=recording?.pilot&&recording.open&&!recording.stopped;
+if(handsFree&&!playing&&!working&&!plan&&!recording&&!session.typing&&!session.motion&&!session.waitMotion&&!nextTurn){
+ nextTurn=setTimeout(()=>{nextTurn=0;if(session===widgetSession&&handsFree&&!playing&&!working&&!recording&&!plan&&!session.typing&&!session.waitMotion){$("app-task").value="";resuming=true;dictate(true)}},1150)
+}
+   const status=recording?.pilot?(listening?(Date.now()-recording.lastSound<350?"Hearing you":"Listening"):recording.stopped?"Transcribing":"Starting mic"):playing?"Speaking":stopListening?"Listening for stop":working?"Working":approve?"Review":$("results").children.length?"Done":"Ready";
    const caption=$("app-task").value;
    const info=$("action-info").textContent;
    const detail=[caption,$("steps").textContent?Array.from($("steps").children).map(x=>x.textContent).join("\n"):"",info,$("last-answer").textContent].filter((v,i,all)=>v&&all.indexOf(v)===i).join("\n\n").slice(0,4800);
    session.result=$("results").querySelector("a")?.getAttribute("href")?.match(/^\/studio\/([a-f0-9-]{36})\.mp4$/)?.[1];
    const fresh=info!==session.lastInfo;session.lastInfo=info;
    const note=listening&&caption?caption.slice(-160):fresh&&!listening&&info&&info.length<800?info.slice(0,260):"";
-   const state={status,caption,detail,note,driving:working&&!recording&&/calculator|paint|circle|oval|click|press|type|draw|mouse|cursor/i.test(caption),motion:session.motion,cancelMotion:session.cancelMotion,activity:working&&!recording?info.slice(0,45):"",files:!!session.result,token:session.token,expand:!!session.expand};session.expand=false;session.motion=null;session.cancelMotion=false;
+   const state={mic:!!listening||stopListening,draft:session.draft,status,caption,detail,note,driving:working&&!recording&&/calculator|paint|circle|house|wikipedia|maps|chrome|edge|brave|game|oval|click|press|type|draw|mouse|cursor/i.test(caption),motion:session.motion,cancelMotion:session.cancelMotion,activity:working&&!recording?info.slice(0,45):"",files:!!session.result,token:session.token,expand:!!session.expand};session.draft=null;session.expand=false;session.motion=null;session.cancelMotion=false;
    const r=await request("/api/pilot-widget",{op:"sync",key,state});
    if(session!==widgetSession)return;
    for(const event of r.events){
     if(event.op==="closed"||event.op==="stop"){pilotPanel.close();dropWidget();return}
-    if(event.op==="moved"){if(byVoice&&!recording&&!working&&!plan&&/^Pointer at/.test(event.text))pilotReply("Done.");else $("action-info").textContent=event.text;continue}
+    if(event.op==="moved"){session.waitMotion=false;if(byVoice&&!recording&&!working&&!plan&&/^Pointer at/.test(event.text))pilotReply("Done.");else $("action-info").textContent=event.text;continue}
     if(event.op==="tools"&&window.chooseVideo){if(!working)window.chooseVideo().catch(e=>$("action-info").textContent=e.message);continue}
     if(event.op==="tools"){pilotPanel.classList.remove("native-badge");$("pilot-tools").open=true;window.focus()}
-    if(event.op==="typing"){hush();if(recording?.pilot)recording.finish(true)}
+    if(event.op==="typing"){session.typing=true;hush();if(recording?.pilot)recording.finish(true)}
     if(event.op==="files"&&session.result){request("/api/studio-show",{id:session.result}).catch(e=>$("action-info").textContent=e.message)}
     if(event.op==="approve"&&event.text===session.token&&session.plan&&plan===session.plan&&!working){session.token="";$("execute").click()}
-    if(event.op==="speak"||event.op==="send"){
+    if(event.op==="speak"&&stopListening){handsFree=false;stopPilot();continue}
+    if(event.op==="speak"&&recording?.pilot){handsFree=false;hush();recording.finish(true);$("action-info").textContent="Microphone off";continue}
+if(event.op==="speak"||event.op==="send"){
+ session.typing=false;if(event.op==="speak"){handsFree=true;session.waitMotion=false;}
      if(recording?.pilot)recording.finish(true);
      if(working)stopPilot();
      hush();const id=++pilotEpoch;
@@ -1691,6 +1701,6 @@ function handlePointer(text){
  const motion=parseMotion(text);
  if(!motion)return false;
  if(!widgetSession){$("action-info").textContent="The Windows pointer widget isn't running.";return true}
- widgetSession.motion=motion;$("action-info").textContent="Moving your pointer · move it yourself to interrupt.";return true
+ widgetSession.waitMotion=true;widgetSession.motion=motion;$("action-info").textContent="Moving your pointer · move it yourself to interrupt.";return true
 }
 

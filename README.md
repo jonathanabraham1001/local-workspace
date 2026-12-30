@@ -12,12 +12,22 @@ Use Windows 11 x64 with Edge and Windows Package Manager. Allow 12 GB free space
 
 A Windows coding workspace with saved chats, scoped Git repository editing, local model selection, static previews, test output, Playwright MCP and Agent Desktop. This is an experimental source release. Use disposable projects first.
 
-## Ally Pilot 0.13 · Standalone desktop assistant
+## Ally Pilot 0.14 · Standalone desktop assistant
 
-Pilot marks pointer activity with green rings and a black arrow. The original Windows cursor stays visible. Try these commands on Windows 11 with English controls.
+The mic starts on and turns green when listening. Click Mic on to switch it off. Speak reopens it. Pause briefly to submit. Review uncertain transcripts and keep sensitive information out of earshot. A spoken stop can interrupt supported jobs. Commands already delivered to another app may finish.
+
+Pilot uses bounded workflows. An optional local Qwen 3.5 4B classifier matches some paraphrases to existing actions. It cannot generate arbitrary OS commands. Try the following on Windows 11 with English controls.
+
+- **Open a new Notepad tab and type AI next prompt**. Then ask **Read the visible Notepad tab**. Keep only the intended tab in front. Text is verified between batches.
+- **Draw a house in Paint**. Keep the mouse free during the 25 strokes. Switching windows can interrupt the drawing.
+- **Search Wikipedia for Mars**, then **click the first link**. **In Edge, open Google Maps** or **Open Brave and search for online games**. Web tasks use temporary browser sessions. Public queries go to the requested sites. Human verification stays manual. **Open Brave and play 2048** attempts a short single-player demo.
+- **Stack two boxes in Blender**, **Draw chess in Word**, or **Write a palindrome program in C and Python**. These examples use built-in local scripts and templates. The output folder is %LOCALAPPDATA%/AllyPilot/Projects. The C example requires the optional Zig compiler. Word and Blender are separate installations.
+
+
+Pilot marks pointer activity with green rings and a green arrow. The original Windows cursor stays visible. Try these commands on Windows 11 with English controls.
 
 - **Open Calculator and calculate 37 × 24** starts a fresh calculation and checks the displayed result.
-- **Open Notepad and type Hello, world!** writes to a new draft backed by a blank temporary file. Save it to keep your work. Existing documents are left alone.
+- **Open Notepad and type Hello, world!** types into a fresh tab. Save it to keep your work. Existing documents are left alone.
 - **Draw a circle in Paint** selects Oval in a new Paint window, drags and checks the outline. Keep the toolbar visible and leave the mouse free.
 - **Search Google for solar energy** asks before searching in a temporary Chrome profile. Google may require human verification. Add **in regular Chrome** to request your normal profile after confirmation. **Open Wikipedia in isolated Firefox** opens a restricted page.
 - During a spoken Calculator, Paint or Notepad workflow, Pilot listens locally for stop, pause or cancel. An input already delivered may finish. Other instructions wait until the next turn. This is speech recognition, not speaker authentication.

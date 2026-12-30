@@ -48,3 +48,15 @@ test("desktop workflows and web confirmations",()=>{
  assert.equal(parse("Do not open Calculator and calculate 1 + 1"),undefined);
  assert.ok(parse("Search Google for my password").message);
 });
+
+test("spoken workflow variants",()=>{
+ const cases=[["Open Paint and draw a circle","circle"],["Please draw a house in Paint","house"],["Create a new file","blank"],["Open Blender and stack two boxes","stack"],["Place a box in Blender","stack"],["Open a new Notepad tab and type Hello","note"],["What is written in Notepad?","read"],["Draw chess in Word","chess"],["Write a palindrome program in C and Python","palindrome"]];
+ for(const [input,kind] of cases)assert.equal(parse(input)?.kind,kind,input);
+ assert.equal(parse("Is Ally Pilot open?").message,"Yes, Ally Pilot is running.");
+ assert.equal(parse("Is Ally open?").message,"Yes, Ally Pilot is running.");
+ assert.equal(parse("Open Brave and search for online games and show me the results").query,"online games");
+ assert.equal(parse("Chrome, Search, Wikipedia").target,"wiki");
+ assert.equal(parse("In Edge, search Google Maps and open it").target,"maps");
+ assert.equal(parse("Open Brave and play 2048").target,"game");
+ assert.equal(parse("Open up Chrome and bring the pop-up on my screen").front,true);
+});
